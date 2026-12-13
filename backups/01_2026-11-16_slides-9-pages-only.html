@@ -1,0 +1,2007 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ดาวอังคาร — Mars Cinematic Slides</title>
+<link rel="icon" href="data:,">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Prompt:wght@300;400;600;800&display=swap" rel="stylesheet">
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+
+<style>
+  :root {
+    --accent: #ff7a45;
+    --cream: #f4ece6;
+    --glass: rgba(255, 255, 255, 0.045);
+    --glass-border: rgba(255, 255, 255, 0.11);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #000;
+    color: var(--cream);
+    font-family: 'Prompt', sans-serif;
+    font-weight: 300;
+    overflow: hidden;
+  }
+
+  /* ---------- 3D canvas ---------- */
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+
+  /* ---------- Vignette ---------- */
+  #vignette {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    background: radial-gradient(ellipse at center,
+      rgba(0,0,0,0) 48%, rgba(0,0,0,0.42) 78%, rgba(0,0,0,0.86) 100%);
+  }
+
+  /* ---------- Film grain (animated SVG feTurbulence) ----------
+     Rendered at half resolution and scaled 2x: cheaper + chunkier grain. */
+  #grain {
+    position: fixed; left: 0; top: 0; z-index: 2; pointer-events: none;
+    width: 50vw; height: 50vh;
+    transform: scale(2); transform-origin: 0 0;
+    opacity: 0.075;
+  }
+
+  /* ---------- Pins: ping dot + Orbitron label, positioned from JS every frame ---------- */
+  #pins { position: fixed; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+  .pin {
+    position: absolute; left: 0; top: 0;
+    opacity: 0; transition: opacity 0.3s ease;
+    will-change: transform, opacity;
+  }
+  .pin.show { opacity: 1; transition-duration: 0.7s; }
+  .pin .dot {
+    position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px 2px rgba(255, 122, 69, 0.9), 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+  }
+  .pin .dot::before, .pin .dot::after {
+    content: ''; position: absolute; inset: -1px; border-radius: 50%;
+    border: 1.5px solid var(--accent);
+    animation: ping 2.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  }
+  .pin .dot::after { animation-delay: 1.1s; }
+  @keyframes ping { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(4.6); opacity: 0; } }
+  /* Moon pins: a ring around the moon instead of a solid dot */
+  .pin.moon .dot {
+    left: -15px; top: -15px; width: 30px; height: 30px;
+    background: transparent;
+    box-shadow: 0 0 0 1.5px rgba(255, 122, 69, 0.9), 0 0 12px rgba(255, 122, 69, 0.5);
+  }
+  .pin.moon .dot::before, .pin.moon .dot::after { animation-name: pingMoon; }
+  @keyframes pingMoon { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.1); opacity: 0; } }
+  .pin .label {
+    position: absolute; left: 40px; top: 0; transform: translateY(-50%);
+    font-family: 'Orbitron', sans-serif; font-weight: 500;
+    font-size: clamp(0.56rem, 0.74vw, 0.74rem); letter-spacing: 0.22em;
+    white-space: nowrap; color: var(--cream);
+    padding: 0.55em 0.9em 0.55em 1.05em;
+    background: rgba(10, 6, 4, 0.55);
+    border: 1px solid rgba(255, 122, 69, 0.55); border-radius: 4px;
+    text-shadow: 0 0 10px rgba(255, 122, 69, 0.6);
+  }
+  .pin .label::before {            /* leader line from the dot to the label */
+    content: ''; position: absolute; right: 100%; top: 50%;
+    width: 26px; height: 1px; background: var(--accent);
+  }
+  .pin.flip .label { left: auto; right: 40px; }
+  .pin.flip .label::before { right: auto; left: 100%; }
+
+  /* ---------- UI layer ---------- */
+  #ui { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+
+  #counter {
+    position: absolute; left: 3.2vw; top: 3.4vh;
+    font-family: 'Orbitron', sans-serif; font-weight: 500;
+    font-size: 0.82rem; letter-spacing: 0.32em;
+    color: rgba(244, 236, 230, 0.6);
+  }
+  #counter b { color: var(--accent); font-weight: 700; font-size: 1.15rem; letter-spacing: 0.2em; }
+
+  /* ---------- Text panel ---------- */
+  #panel { position: absolute; }
+  #panel.left {
+    left: 6vw; top: 50%;
+    width: min(42vw, 640px);
+    transform: translateY(-50%);
+  }
+  #panel.center {
+    left: 50%; bottom: 14vh;
+    width: min(84vw, 980px);
+    transform: translateX(-50%);
+    text-align: center;
+  }
+
+  .kicker {
+    display: inline-flex; align-items: center; gap: 1em;
+    font-family: 'Orbitron', sans-serif; font-weight: 500;
+    font-size: clamp(0.66rem, 0.95vw, 0.9rem);
+    letter-spacing: 0.42em; text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 1.1em;
+  }
+  .kicker::before {
+    content: ''; width: 3.2em; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent));
+  }
+  #panel.center .kicker::after {
+    content: ''; width: 3.2em; height: 1px;
+    background: linear-gradient(270deg, transparent, var(--accent));
+  }
+
+  .title {
+    font-weight: 800; line-height: 1.12;
+    font-size: clamp(2.1rem, 4.6vw, 4.4rem);
+    color: var(--cream);
+    text-shadow: 0 0 28px rgba(255, 122, 69, 0.55), 0 0 80px rgba(255, 122, 69, 0.28);
+    margin-bottom: 0.45em;
+  }
+  #panel.center .title { font-size: clamp(3.2rem, 10vw, 9rem); margin-bottom: 0.2em; }
+
+  .body {
+    font-weight: 300; line-height: 1.75;
+    font-size: clamp(0.98rem, 1.32vw, 1.3rem);
+    color: rgba(244, 236, 230, 0.86);
+    margin-bottom: 0.8em;
+    text-shadow: 0 1px 14px rgba(0, 0, 0, 0.8);
+  }
+  #panel.center .body { font-size: clamp(1.05rem, 1.7vw, 1.6rem); }
+
+  .stats {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: clamp(8px, 1vw, 14px);
+    margin-top: 1.2em;
+  }
+  .card {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    padding: clamp(10px, 1.2vw, 18px) clamp(12px, 1.4vw, 20px);
+    -webkit-backdrop-filter: blur(14px) saturate(1.2);
+    backdrop-filter: blur(14px) saturate(1.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  .card .value {
+    font-weight: 600; line-height: 1.2;
+    font-size: clamp(1.2rem, 2vw, 1.95rem);
+    color: var(--cream);
+    white-space: nowrap;
+  }
+  .card .value .unit { font-size: 0.56em; font-weight: 400; color: var(--accent); margin-left: 0.35em; }
+  .card .label {
+    font-weight: 300; font-size: clamp(0.72rem, 0.92vw, 0.92rem);
+    color: rgba(244, 236, 230, 0.66);
+    margin-top: 0.25em;
+  }
+
+  .note {
+    font-size: clamp(0.7rem, 0.85vw, 0.85rem);
+    color: rgba(244, 236, 230, 0.5);
+    margin-top: 1.1em;
+  }
+  .note::before { content: '* '; color: var(--accent); }
+
+  /* ---------- Staggered reveal: fade + rise + blur -> sharp ---------- */
+  .rv {
+    opacity: 0;
+    transform: translateY(26px);
+    filter: blur(12px);
+    transition:
+      opacity 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+      transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+      filter 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition-delay: calc(var(--i, 0) * 0.13s);
+    will-change: opacity, transform, filter;
+  }
+  #panel.in .rv { opacity: 1; transform: none; filter: blur(0); }
+  /* Leaving: quick fade, no stagger */
+  #panel.out .rv {
+    opacity: 0; transform: translateY(-10px); filter: blur(8px);
+    transition-duration: 0.26s; transition-delay: 0s;
+  }
+
+  /* ---------- Bottom nav: ‹ dots › ---------- */
+  #nav {
+    position: absolute; left: 50%; bottom: 3.6vh;
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 18px;
+    pointer-events: auto;
+  }
+  #nav button.arrow {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    color: var(--cream); font-size: 1.25rem; line-height: 1;
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    transition: background 0.25s, border-color 0.25s, opacity 0.25s, transform 0.25s;
+  }
+  #nav button.arrow:hover { background: rgba(255, 122, 69, 0.2); border-color: var(--accent); transform: scale(1.08); }
+  #nav button.arrow:disabled { opacity: 0.25; cursor: default; transform: none; }
+  #dots { display: flex; align-items: center; gap: 8px; }
+  #dots button {
+    width: 7px; height: 7px; border-radius: 4px; border: 0; padding: 0;
+    background: rgba(244, 236, 230, 0.3);
+    cursor: pointer;
+    transition: width 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), background 0.4s, box-shadow 0.4s;
+  }
+  #dots button:hover { background: rgba(244, 236, 230, 0.7); }
+  #dots button.on {
+    width: 30px; background: var(--accent);
+    box-shadow: 0 0 12px rgba(255, 122, 69, 0.8);
+  }
+
+  /* ---------- Hand control: button, webcam HUD, cursor, swipe arrow ---------- */
+  #handBtn {
+    position: absolute; right: 3.2vw; top: 3vh;
+    pointer-events: auto; cursor: pointer;
+    font-family: 'Prompt', sans-serif; font-weight: 400; font-size: 0.82rem;
+    color: var(--cream);
+    padding: 0.6em 1.15em; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
+  }
+  #handBtn:hover { background: rgba(255, 122, 69, 0.18); border-color: var(--accent); }
+  #handBtn.on { border-color: var(--accent); box-shadow: 0 0 16px rgba(255, 122, 69, 0.35); }
+
+  #hud {
+    position: absolute; right: 3.2vw; bottom: 3.6vh; width: 220px;
+    border-radius: 14px; overflow: hidden;
+    background: rgba(14, 9, 7, 0.55);
+    border: 1px solid var(--glass-border);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+    opacity: 0; transform: translateY(12px); visibility: hidden;
+    transition: opacity 0.4s ease, transform 0.4s ease, visibility 0s linear 0.4s;
+  }
+  #hud.show { opacity: 1; transform: none; visibility: visible; transition-delay: 0s; }
+  #hudView { position: relative; width: 220px; height: 165px; background: #000; }
+  #hudVideo { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1); opacity: 0.85; }
+  #hudCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #hudStatus { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 2px; font-size: 0.78rem; line-height: 1.5; }
+  #hudDot { flex: none; width: 8px; height: 8px; margin-top: 0.45em; border-radius: 50%; background: #777; }
+  #hud.ok   #hudDot { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  #hud.warn #hudDot { background: #fbbf24; box-shadow: 0 0 6px rgba(251, 191, 36, 0.7); }
+  #hud.err  #hudDot { background: #f87171; box-shadow: 0 0 8px #f87171; }
+  #hud.err  #hudView { display: none; }
+  #hud.err  #hudHint { display: none; }
+  #hud.err  #hudStatus { padding-bottom: 10px; color: #ffd2c4; }
+  #hudHint { padding: 2px 12px 10px 28px; font-size: 0.7rem; color: rgba(244, 236, 230, 0.6); }
+
+  #handCursor {
+    position: fixed; left: 0; top: 0; z-index: 6; pointer-events: none;
+    width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%;
+    border: 2px solid var(--accent);
+    background: radial-gradient(circle, rgba(255, 122, 69, 0.35) 0%, rgba(255, 122, 69, 0) 70%);
+    box-shadow: 0 0 20px 4px rgba(255, 122, 69, 0.6), inset 0 0 10px rgba(255, 122, 69, 0.5);
+    opacity: 0; transition: opacity 0.3s ease;
+    will-change: transform, opacity;
+  }
+  #handCursor.show { opacity: 0.9; }
+
+  #swipeArrow {
+    position: fixed; left: 50%; top: 50%; z-index: 6; pointer-events: none;
+    font-family: 'Prompt', sans-serif; font-weight: 300; line-height: 1;
+    font-size: clamp(7rem, 20vw, 16rem);
+    color: var(--accent);
+    text-shadow: 0 0 30px rgba(255, 122, 69, 0.9), 0 0 90px rgba(255, 122, 69, 0.6);
+    opacity: 0; transform: translate(-50%, -50%);
+  }
+  #swipeArrow.left  { animation: arrowLeft 0.85s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  #swipeArrow.right { animation: arrowRight 0.85s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  @keyframes arrowLeft {
+    0%   { opacity: 0; transform: translate(calc(-50% + 20vw), -55%) scale(0.8); }
+    25%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(calc(-50% - 28vw), -55%) scale(1.15); }
+  }
+  @keyframes arrowRight {
+    0%   { opacity: 0; transform: translate(calc(-50% - 20vw), -55%) scale(0.8); }
+    25%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(calc(-50% + 28vw), -55%) scale(1.15); }
+  }
+
+  /* ---------- Loader ---------- */
+  #loader {
+    position: fixed; inset: 0; z-index: 10;
+    background: #000;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px;
+    transition: opacity 1.2s ease, visibility 0s linear 1.2s;
+  }
+  #loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
+  #loader .ring {
+    width: 58px; height: 58px; border-radius: 50%;
+    border: 2px solid rgba(255, 122, 69, 0.16);
+    border-top-color: var(--accent);
+    box-shadow: 0 0 24px rgba(255, 122, 69, 0.25);
+    animation: spin 1s linear infinite;
+  }
+  #loader .txt {
+    font-family: 'Orbitron', sans-serif; font-weight: 500;
+    font-size: 0.78rem; letter-spacing: 0.5em; padding-left: 0.5em;
+    color: rgba(244, 236, 230, 0.75);
+    animation: pulse 1.6s ease-in-out infinite;
+    text-align: center; line-height: 2;
+  }
+  #loader .txt.err { font-family: 'Prompt', sans-serif; letter-spacing: 0.02em; color: #ffb199; animation: none; font-size: 0.95rem; padding: 0 8vw; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+
+  /* ---------- Portrait: text to the bottom, planet moves up ---------- */
+  @media (orientation: portrait) {
+    #panel.left, #panel.center {
+      left: 6vw; right: 6vw; top: auto; bottom: 12vh;
+      width: auto; transform: none;
+    }
+    #panel.left { text-align: left; }
+    .title { font-size: clamp(1.9rem, 8.4vw, 3.4rem); }
+    #panel.center .title { font-size: clamp(2.8rem, 15vw, 6rem); }
+    .body { font-size: clamp(0.92rem, 3.7vw, 1.2rem); line-height: 1.65; }
+    #panel.center .body { font-size: clamp(1rem, 4.2vw, 1.4rem); }
+    .kicker { font-size: clamp(0.6rem, 2.5vw, 0.85rem); letter-spacing: 0.34em; }
+    .card { padding: 9px 12px; border-radius: 11px; }
+    .card .value { font-size: clamp(1.02rem, 4.7vw, 1.6rem); }
+    .card .label { font-size: clamp(0.66rem, 2.9vw, 0.88rem); }
+    .note { font-size: clamp(0.64rem, 2.6vw, 0.82rem); }
+    #counter { left: 6vw; }
+    #handBtn { right: 4vw; font-size: 0.74rem; }
+    #hud { top: calc(3vh + 46px); bottom: auto; right: 4vw; width: 132px; }
+    #hudView { width: 132px; height: 99px; }
+    #hudStatus { font-size: 0.66rem; padding: 6px 8px 2px; }
+    #hudHint { font-size: 0.58rem; padding: 2px 8px 7px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rv { transition-duration: 0.01s; transition-delay: 0s; }
+  }
+</style>
+</head>
+
+<body>
+  <canvas id="scene"></canvas>
+  <div id="vignette"></div>
+
+  <svg id="grain" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <filter id="grainFilter" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="1" stitchTiles="stitch">
+        <animate attributeName="seed" values="1;7;3;11;5;13;2;9" dur="0.64s" calcMode="discrete" repeatCount="indefinite"/>
+      </feTurbulence>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <rect width="100%" height="100%" filter="url(#grainFilter)"/>
+  </svg>
+
+  <div id="pins"></div>
+
+  <div id="ui">
+    <div id="counter"><b>01</b> / 09</div>
+    <div id="panel" class="center"></div>
+    <button id="handBtn">✋ เปิดควบคุมด้วยมือ</button>
+    <div id="hud">
+      <div id="hudView">
+        <video id="hudVideo" playsinline muted></video>
+        <canvas id="hudCanvas" width="440" height="330"></canvas>
+      </div>
+      <div id="hudStatus"><span id="hudDot"></span><span id="hudText"></span></div>
+      <div id="hudHint">ปัดซ้าย = ถัดไป · ปัดขวา = ย้อนกลับ</div>
+    </div>
+    <div id="nav">
+      <button class="arrow" id="prevBtn" aria-label="ย้อนกลับ">‹</button>
+      <div id="dots"></div>
+      <button class="arrow" id="nextBtn" aria-label="ถัดไป">›</button>
+    </div>
+  </div>
+
+  <div id="handCursor"></div>
+  <div id="swipeArrow"></div>
+
+  <div id="loader">
+    <div class="ring"></div>
+    <div class="txt" id="loaderTxt">INITIALIZING MARS</div>
+  </div>
+
+  <!-- If the module script never starts (CDN blocked / offline), say why instead of spinning forever -->
+  <script>
+    setTimeout(function () {
+      if (!window.__marsReady) {
+        var t = document.getElementById('loaderTxt');
+        t.className = 'txt err';
+        t.textContent = 'โหลด Three.js ไม่สำเร็จ — ตรวจการเชื่อมต่ออินเทอร์เน็ต แล้วกด F5 (ดูรายละเอียดใน Console: F12)';
+      }
+    }, 12000);
+  </script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ==========================================================================
+   CONFIG
+   ========================================================================== */
+const CONFIG = {
+  accent: 0xff7a45,
+  maxPixelRatio: 1.5,     // performance cap (spec)
+  autoQuality: true,      // lower the render resolution automatically when fps drops
+  minPixelRatio: 0.7,     // autoQuality never goes below this
+  minFps: 48,             // autoQuality steps down when the 1-second average is below this
+  fov: 45,                // base vertical FOV in degrees
+  grain: true,            // film grain overlay on/off
+  textOutMs: 260,         // how long the old text takes to fade out
+  textDelay: 0.7,         // seconds after the camera starts flying before new text enters
+  introTextDelay: 2.9,    // same, for the opening fly-in
+  flyTime: 2.7,           // seconds per slide transition
+  introTime: 4.5,         // seconds for the opening fly-in
+  introDist: 40,          // camera distance at the very start
+  fovPulse: 9,            // extra FOV (deg) in the middle of a transition
+  idleDrift: 1.0,         // camera float amount (0 = off)
+  pinShowAt: 0.8,         // pins appear when the transition is this far (0..1)
+  moonSlideBoost: 1.2,    // moons grow by this factor on the moons slide (cam.orbit = 1)
+  hand: {                 // swipe detection (positions are fractions of the camera image)
+    historyMs: 320,       // look at the palm's travel over this many ms
+    minDx: 0.2,           // horizontal travel needed to count as a swipe (lower = easier)
+    ratio: 1.8,           // |dx| must exceed ratio * |dy| (mostly horizontal)
+    cooldownMs: 900,      // no second swipe within this time
+    lockMs: 1700,         // ignore the opposite direction this long (hand returning)
+    cursorSmooth: 14,     // cursor follow speed (higher = snappier)
+  },
+  portraitShiftY: 0.2,    // portrait screens: planet moves up by this fraction of screen height
+  bump: 0.13,             // strength of the terrain bump normal
+  exposure: 1.2,          // brightness before tone mapping
+  starCount: 7000,        // background stars
+  moonSpeed: 0.12,        // Phobos orbital speed (rad/s); Deimos follows the real period ratio
+  orbitLineOpacity: 0.38, // orbit ring opacity when cam.orbit = 1
+};
+const DEG = Math.PI / 180;
+
+/* ==========================================================================
+   SLIDES  —  edit content and camera angles here
+   --------------------------------------------------------------------------
+   layout : 'left'   = text box on the left, planet shifted right
+            'center' = big centered title at the bottom, planet above
+   kicker : small English heading (Orbitron)
+   title  : Thai headline
+   body   : string or array of strings (one paragraph each)      [optional]
+   stats  : array of { value, unit, label } glass cards          [optional]
+   note   : small footnote line                                  [optional]
+   pins   : array of surface pins { lat, lon, label }  (degrees, east positive)
+            or moon pins { moon: 'phobos' | 'deimos', label }
+   cam    : where the camera flies to for this slide
+     lon     longitude (deg) rotated to face the camera (mars.rotation.y = -lon)
+     featLat latitude (deg) of the feature of interest
+     camLat  camera elevation angle (deg) above the equator
+     dist    camera distance from planet center (planet radius = 1)
+     look    0 = look at planet center, 1 = look at the surface feature
+     shift   move planet right by this fraction of screen width  (setViewOffset)
+     shiftY  move planet up by this fraction of screen height    (setViewOffset)
+     spin    continuous slow rotation (rad/s)
+     sunY    sun height (y component of the sun direction before normalizing)
+     sunAz   sun azimuth (deg) around the Y axis, measured from the camera side:
+             0 = sun behind the camera (full disc), 90 = lit from the right,
+             150-165 = sun behind the planet (backlit crescent)
+     orbit   opacity of the moon orbit lines (0..1)
+   All numbers on screen must match the Fact Sheet in 02-mars-context.md.
+   ========================================================================== */
+const SLIDES = [
+  { // 1 — Title
+    layout: 'center',
+    kicker: 'THE RED PLANET',
+    title: 'ดาวอังคาร',
+    body: 'ดาวเคราะห์ดวงที่ 4 จากดวงอาทิตย์ และเป้าหมายต่อไปของการสำรวจอวกาศ',
+    pins: [],
+    cam: { lon: -60, featLat: 10, camLat: 12, dist: 3.4, look: 0, shift: 0, shiftY: 0.18, spin: 0.02, sunY: 0.25, sunAz: 55, orbit: 0 },
+  },
+  { // 2 — Basic facts (6 stat cards)
+    layout: 'left',
+    kicker: 'PLANET PROFILE',
+    title: 'ข้อมูลพื้นฐาน',
+    stats: [
+      { value: '6,779',  unit: 'กม.',      label: 'เส้นผ่านศูนย์กลาง' },
+      { value: '≈228',   unit: 'ล้าน กม.', label: 'ระยะห่างจากดวงอาทิตย์' },
+      { value: '24 ชม. 40 นาที', unit: '', label: '1 วันบนดาวอังคาร (1 sol)' },
+      { value: '687',    unit: 'วันโลก',   label: '1 ปีบนดาวอังคาร' },
+      { value: '38%',    unit: '',         label: 'แรงโน้มถ่วงเทียบกับโลก' },
+      { value: '≈ −60°C', unit: '',        label: 'อุณหภูมิเฉลี่ย' },
+    ],
+    pins: [],
+    cam: { lon: 30, featLat: 0, camLat: 8, dist: 3.0, look: 0, shift: 0.22, shiftY: 0, spin: 0.015, sunY: 0.3, sunAz: 55, orbit: 0 },
+  },
+  { // 3 — Why is it red?
+    layout: 'left',
+    kicker: 'WHY SO RED',
+    title: 'ทำไมถึงเป็นสีแดง?',
+    body: 'ฝุ่นและหินบนพื้นผิวมีเหล็กออกไซด์ หรือก็คือ “สนิม” จึงทำให้ทั้งดาวมองเห็นเป็นสีแดงส้ม',
+    stats: [
+      { value: '≈95%', unit: 'CO₂',    label: 'บรรยากาศเกือบทั้งหมดเป็นคาร์บอนไดออกไซด์' },
+      { value: '<1%',  unit: 'ของโลก', label: 'ความกดอากาศที่พื้นผิว' },
+    ],
+    pins: [],
+    cam: { lon: 70, featLat: 8, camLat: 5, dist: 2.6, look: 0.3, shift: 0.22, shiftY: 0, spin: 0.01, sunY: 0.3, sunAz: 55, orbit: 0 },
+  },
+  { // 4 — Olympus Mons
+    layout: 'left',
+    kicker: 'OLYMPUS MONS',
+    title: 'ภูเขาไฟโอลิมปัส',
+    body: 'ภูเขาไฟที่ใหญ่ที่สุดในระบบสุริยะ',
+    stats: [
+      { value: '≈22',  unit: 'กม.', label: 'ความสูง' },
+      { value: '≈600', unit: 'กม.', label: 'ความกว้างของฐาน' },
+    ],
+    pins: [{ lat: 18.65, lon: -133.8, label: 'OLYMPUS MONS' }],
+    cam: { lon: -133.8, featLat: 18.65, camLat: 40, dist: 1.35, look: 1, shift: 0.2, shiftY: 0, spin: 0, sunY: 0.45, sunAz: 55, orbit: 0 },
+  },
+  { // 5 — Valles Marineris
+    layout: 'left',
+    kicker: 'VALLES MARINERIS',
+    title: 'หุบเขามาริเนริส',
+    body: 'ระบบหุบเหวขนาดยักษ์ที่ทอดยาวใกล้เส้นศูนย์สูตรของดาวอังคาร',
+    stats: [
+      { value: '≈4,000', unit: 'กม.', label: 'ความยาว' },
+      { value: '≈7',     unit: 'กม.', label: 'ความลึกสูงสุด' },
+    ],
+    pins: [{ lat: -8, lon: -66, label: 'VALLES MARINERIS' }],
+    cam: { lon: -66, featLat: -8, camLat: 9, dist: 1.85, look: 0.85, shift: 0.2, shiftY: 0, spin: 0, sunY: 0.35, sunAz: 55, orbit: 0 },
+  },
+  { // 6 — Polar ice caps
+    layout: 'left',
+    kicker: 'POLAR ICE CAPS',
+    title: 'ขั้วน้ำแข็ง',
+    body: 'ขั้วทั้งสองของดาวอังคารมีน้ำแข็งปกคลุม และเพราะแกนหมุนเอียงใกล้เคียงกับโลก ดาวอังคารจึงมีฤดูกาลเช่นกัน',
+    stats: [
+      { value: '25.2°', unit: '', label: 'แกนเอียงของดาวอังคาร' },
+      { value: '23.4°', unit: '', label: 'แกนเอียงของโลก' },
+    ],
+    pins: [{ lat: 87, lon: 0, label: 'NORTH POLAR CAP' }],
+    cam: { lon: 0, featLat: 85, camLat: 70, dist: 2.2, look: 0.6, shift: 0.2, shiftY: 0, spin: 0.01, sunY: 0.85, sunAz: 55, orbit: 0 },
+  },
+  { // 7 — Two moons
+    layout: 'left',
+    kicker: 'PHOBOS & DEIMOS',
+    title: 'ดวงจันทร์ 2 ดวง',
+    stats: [
+      { value: 'โฟบอส', unit: '≈22 กม.', label: 'โคจรรอบดาวอังคาร 7 ชม. 39 นาที' },
+      { value: 'ดีมอส', unit: '≈12 กม.', label: 'โคจรรอบดาวอังคาร ≈30 ชม.' },
+    ],
+    note: 'ขนาดของดวงจันทร์ในภาพขยายเกินจริงเพื่อให้มองเห็น',
+    pins: [{ moon: 'phobos', label: 'PHOBOS' }, { moon: 'deimos', label: 'DEIMOS' }],
+    cam: { lon: 0, featLat: 0, camLat: 25, dist: 15, look: 0, shift: 0.15, shiftY: 0, spin: 0.01, sunY: 0.3, sunAz: 55, orbit: 1 },
+  },
+  { // 8 — Exploration
+    layout: 'left',
+    kicker: 'EXPLORATION',
+    title: 'การสำรวจ',
+    body: 'รถสำรวจของ NASA ที่ลงจอดบนพื้นผิวดาวอังคาร',
+    stats: [
+      { value: '2012', unit: 'Curiosity',    label: 'ลงจอดที่หลุม Gale' },
+      { value: '2021', unit: 'Perseverance', label: 'ลงจอดที่หลุม Jezero' },
+    ],
+    pins: [
+      { lat: -5.4, lon: 137.8, label: 'GALE · CURIOSITY (2012)' },
+      { lat: 18.4, lon: 77.5,  label: 'JEZERO · PERSEVERANCE (2021)' },
+    ],
+    cam: { lon: 108, featLat: 5, camLat: 12, dist: 2.7, look: 0.4, shift: 0.2, shiftY: 0, spin: 0, sunY: 0.3, sunAz: 55, orbit: 0 },
+  },
+  { // 9 — Thank you (backlit crescent)
+    layout: 'center',
+    kicker: 'THANK YOU',
+    title: 'ขอบคุณครับ',
+    body: 'มีคำถามไหมครับ?',
+    pins: [],
+    cam: { lon: 180, featLat: 0, camLat: 5, dist: 4.5, look: 0, shift: 0, shiftY: 0.15, spin: 0.01, sunY: 0.1, sunAz: 152, orbit: 0 },
+  },
+];
+
+/* ==========================================================================
+   NOISE (GLSL)
+   Ashima 3D simplex noise (Ian McEwan / Stefan Gustavson), fbm, cell hash.
+   All noise is sampled from the 3D object-space position: no seams, no pole pinching.
+   ========================================================================== */
+const NOISE_GLSL = /* glsl */`
+vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec4 permute(vec4 x) { return mod289(((x * 34.0) + 1.0) * x); }
+vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+float snoise(vec3 v) {
+  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+
+  vec3 i  = floor(v + dot(v, C.yyy));
+  vec3 x0 = v - i + dot(i, C.xxx);
+
+  vec3 g = step(x0.yzx, x0.xyz);
+  vec3 l = 1.0 - g;
+  vec3 i1 = min(g.xyz, l.zxy);
+  vec3 i2 = max(g.xyz, l.zxy);
+
+  vec3 x1 = x0 - i1 + C.xxx;
+  vec3 x2 = x0 - i2 + C.yyy;
+  vec3 x3 = x0 - D.yyy;
+
+  i = mod289(i);
+  vec4 p = permute(permute(permute(
+              i.z + vec4(0.0, i1.z, i2.z, 1.0))
+            + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+            + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+
+  float n_ = 0.142857142857;
+  vec3 ns = n_ * D.wyz - D.xzx;
+
+  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+  vec4 x_ = floor(j * ns.z);
+  vec4 y_ = floor(j - 7.0 * x_);
+
+  vec4 x = x_ * ns.x + ns.yyyy;
+  vec4 y = y_ * ns.x + ns.yyyy;
+  vec4 h = 1.0 - abs(x) - abs(y);
+
+  vec4 b0 = vec4(x.xy, y.xy);
+  vec4 b1 = vec4(x.zw, y.zw);
+
+  vec4 s0 = floor(b0) * 2.0 + 1.0;
+  vec4 s1 = floor(b1) * 2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+
+  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+
+  vec3 p0 = vec3(a0.xy, h.x);
+  vec3 p1 = vec3(a0.zw, h.y);
+  vec3 p2 = vec3(a1.xy, h.z);
+  vec3 p3 = vec3(a1.zw, h.w);
+
+  vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+
+  vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+  m = m * m;
+  return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+}
+
+// fbm with an adjustable octave count. The loop bound is constant (WebGL2-safe);
+// we break when past "oct". The last octave fades in by its fractional part so LOD never pops.
+float fbm(vec3 p, float oct) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float w = clamp(oct - float(i), 0.0, 1.0);
+    if (w <= 0.0) break;
+    s += a * w * snoise(p);
+    p = p * 2.03 + vec3(31.4, 17.7, 5.3);
+    a *= 0.5;
+  }
+  return s;
+}
+
+// Cheap fixed 4-octave fbm for colour work
+float fbm4(vec3 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    s += a * snoise(p);
+    p = p * 2.07 + vec3(11.3, 47.1, 23.9);
+    a *= 0.5;
+  }
+  return s;
+}
+
+// Hash for integer cell coordinates -> 3 random values in 0..1 (no sin, stable across GPUs)
+vec3 hash33(vec3 p3) {
+  p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yxx) * p3.zyx);
+}
+`;
+
+/* ==========================================================================
+   MARS SHADER
+   Base terrain (fbm + dichotomy + craters), real landmarks placed by lat/lon,
+   polar caps, bump normal, lighting and colour. No external textures.
+   Coordinate convention (must match dir() in JS, context §4):
+     dir(lat, lon) = (cos(lat)*sin(lon), sin(lat), cos(lat)*cos(lon))
+     lat = asin(p.y), lon = atan(p.x, p.z)
+   ========================================================================== */
+const MARS_VERT = /* glsl */`
+varying vec3 vObj;     // direction on the unit sphere, object space
+varying vec3 vWorld;   // world-space position
+
+void main() {
+  vObj = normalize(position);
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+
+// Named landmarks (degrees, east positive). Used for GLSL constants and the debug keys,
+// so the shader and JS can never disagree about where a feature is.
+const FEATURES = {
+  OLYMPUS:  { lat: 18.65, lon: -133.8 },
+  THARSIS:  { lat: 0,     lon: -110 },
+  ARSIA:    { lat: -8.3,  lon: -120.5 },
+  PAVONIS:  { lat: 0.8,   lon: -112.9 },
+  ASCRAEUS: { lat: 11.9,  lon: -104.4 },
+  VALLES:   { lat: -8,    lon: -66 },      // centre of the canyon system (lon -100 .. -32)
+  HELLAS:   { lat: -42.4, lon: 70.5 },
+  ARGYRE:   { lat: -49.7, lon: -43.4 },
+  SYRTIS:   { lat: 8,     lon: 70 },
+  GALE:     { lat: -5.4,  lon: 137.8 },
+  JEZERO:   { lat: 18.4,  lon: 77.5 },
+};
+
+// lat, lon in radians -> unit vector in Mars object space (context §4).
+// The GLSL constants below are generated from this same function.
+function dir(lat, lon) {
+  return new THREE.Vector3(Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon));
+}
+const FEATURE_GLSL = Object.entries(FEATURES).map(([name, f]) => {
+  const v = dir(f.lat * DEG, f.lon * DEG);
+  return `const vec3 C_${name} = vec3(${v.x.toFixed(6)}, ${v.y.toFixed(6)}, ${v.z.toFixed(6)});`;
+}).join('\n');
+
+const MARS_FRAG = /* glsl */`
+uniform mat4 modelMatrix;   // Three.js only declares this in the vertex shader
+uniform vec3 uSunDir;       // world-space direction towards the sun
+uniform float uOctaves;     // 5..8, more when the camera is close
+uniform float uFine;        // 0..1, finest crater layer (only when close)
+uniform float uEps;         // finite-difference step for the bump normal
+uniform float uBump;        // bump strength
+uniform float uExposure;
+
+varying vec3 vObj;
+varying vec3 vWorld;
+` + NOISE_GLSL + FEATURE_GLSL + /* glsl */`
+
+const float RAD = 0.017453292519943;
+
+float angTo(vec3 p, vec3 c) { return acos(clamp(dot(p, c), -1.0, 1.0)); }
+
+// One scale of impact craters from 3D cellular (Worley-style) noise.
+// Every cell may hold one crater: a bowl with a raised rim.
+// Returns height in units of the cell size (divide by freq outside).
+float craterLayer(vec3 p, float freq, float density) {
+  vec3 q  = p * freq;
+  vec3 ci = floor(q);
+  vec3 cf = q - ci;
+  float h = 0.0;
+  for (int x = -1; x <= 1; x++)
+  for (int y = -1; y <= 1; y++)
+  for (int z = -1; z <= 1; z++) {
+    vec3 o    = vec3(float(x), float(y), float(z));
+    vec3 rndA = hash33(ci + o);
+    vec3 rndB = hash33(ci + o + vec3(17.0, 31.0, 5.0));
+    if (rndB.x > density) continue;                 // empty cell
+    vec3 c  = o + 0.15 + 0.7 * rndA;                // crater centre
+    float r = mix(0.10, 0.44, rndB.y * rndB.y);     // many small, few large
+    float t = length(cf - c) / r;
+    if (t > 1.7) continue;
+    float bowl = max(t * t - 1.0, -0.72) * step(t, 1.0);     // flat-floored bowl
+    float rim  = 0.30 * exp(-pow((t - 1.0) / 0.20, 2.0));    // raised rim + ejecta apron
+    float age  = mix(0.35, 1.0, rndB.z);                     // older craters are softer
+    h += (bowl * 0.55 + rim) * r * age;
+  }
+  return h;
+}
+
+// Shield volcano: gentle convex flank, cliff (scarp) around the base, summit caldera.
+// R = base radius (rad), H = height, calR = caldera radius as a fraction of R.
+// Returns (height, mask).
+vec2 shield(vec3 p, vec3 c, float R, float H, float calR, float wobble) {
+  float ang = angTo(p, c);
+  if (ang > R * 1.25) return vec2(0.0);
+  float t = ang / R + wobble * snoise(p * 21.0 + c * 9.0);      // irregular base outline
+  float flank = 0.78 * (1.0 - pow(clamp(t, 0.0, 1.0), 1.25));
+  float scarp = 0.22 * smoothstep(1.0, 0.93, t);
+  float tc = ang / (R * calR) + 0.10 * snoise(p * 60.0 + c * 5.0);
+  float caldera = smoothstep(1.0, 0.70, tc);
+  return vec2(H * (flank + scarp - 0.24 * caldera), smoothstep(1.05, 0.92, t));
+}
+
+// Large impact basin: wide flat floor, sloping wall, low rim. Outline is noise-perturbed.
+float basin(vec3 p, vec3 c, float R, float depth, float rim) {
+  float ang = angTo(p, c);
+  if (ang > R * 1.6) return 0.0;
+  ang += R * 0.08 * snoise(p * (2.4 / R) + c * 3.0);
+  float t = ang / R;
+  return -depth * smoothstep(1.0, 0.55, t) + rim * exp(-pow((t - 1.05) / 0.16, 2.0));
+}
+
+// Named crater: bowl + rim + optional central mound (Gale has Mount Sharp)
+float namedCrater(vec3 p, vec3 c, float R, float depth, float rim, float mound) {
+  float ang = angTo(p, c);
+  if (ang > R * 1.8) return 0.0;
+  float t = ang / R;
+  return -depth * smoothstep(1.0, 0.62, t)
+       + rim * exp(-pow((t - 1.04) / 0.20, 2.0))
+       + mound * exp(-pow(t / 0.36, 2.0));
+}
+
+// Valles Marineris: a WIDE flat-floored canyon with steep walls (never a thin dark line).
+// Runs from lon -100 to -32 around lat -8, gently S-curved, widest in the middle,
+// with a shorter parallel trough to the north. Returns 0 (plateau) .. 1 (canyon floor).
+float vallesMask(vec3 p) {
+  if (dot(p, C_VALLES) < 0.72) return 0.0;
+  float lat = asin(clamp(p.y, -1.0, 1.0));
+  float lon = atan(p.x, p.z);
+  float u = (lon - (-100.0 * RAD)) / (68.0 * RAD);           // 0 = west end, 1 = east end
+  if (u <= 0.0 || u >= 1.0) return 0.0;
+  float ends = smoothstep(0.0, 0.07, u) * smoothstep(1.0, 0.93, u);
+  float wob  = 0.010 * snoise(p * 13.0) + 0.004 * snoise(p * 41.0);   // ragged walls
+  float latc = -8.0 * RAD - 2.2 * RAD * sin(6.2831853 * u);
+  float d  = lat - latc + wob;
+  float hw = 0.016 + 0.030 * pow(sin(3.14159265 * u), 1.5);          // half-width: 0.016..0.046 rad
+  float mainC = smoothstep(hw, hw * 0.70, abs(d)) * ends;
+  float e2 = smoothstep(0.28, 0.38, u) * smoothstep(0.68, 0.58, u);
+  float side = smoothstep(0.017, 0.011, abs(d - 0.064)) * e2;
+  return max(mainC, side);
+}
+
+// Polar caps. Returns (ice, trough).
+// North: ice above ~80N with a noise-broken edge and spiral troughs.
+// South: smaller cap above ~83S.
+vec2 polarCap(vec3 p) {
+  if (abs(p.y) < 0.955) return vec2(0.0);
+  float colat = acos(clamp(abs(p.y), 0.0, 1.0));              // angle from the pole
+  float nz = 0.030 * fbm4(p * 7.0) + 0.010 * snoise(p * 33.0);
+  if (p.y > 0.0) {
+    float ice = smoothstep(0.182, 0.166, colat + nz);
+    float th  = atan(p.x, p.z);
+    float r   = max(colat, 0.004);
+    float s   = sin(th * 4.0 + log(r) * 19.0 + 2.6 * snoise(p * 6.0) + 1.2 * snoise(p * 17.0));   // log spiral bands
+    float tr  = smoothstep(0.55, 0.93, s) * smoothstep(0.030, 0.065, r) * ice;
+    return vec2(ice, tr);
+  }
+  float iceS = smoothstep(0.130, 0.114, colat + nz * 0.8);
+  return vec2(iceS, 0.0);
+}
+
+// Terrain height (arbitrary units, roughly -1..1) at unit-sphere point p
+float heightAt(vec3 p) {
+  // Martian dichotomy: northern lowlands sit lower and are smoother than the southern highlands
+  float north = smoothstep(-0.30, 0.42, p.y + 0.30 * snoise(p * 1.15 + 7.0));
+  float h = -0.38 * north;
+  float rough  = mix(1.0, 0.35, north);   // crater amount
+  float relief = 1.0;                     // fbm amount
+
+  // Tharsis bulge: broad volcanic dome, young surface with few craters
+  float aT = angTo(p, C_THARSIS);
+  h += 0.42 * pow(smoothstep(0.75, 0.0, aT), 1.5);
+  rough *= 1.0 - 0.65 * smoothstep(0.70, 0.25, aT);
+
+  // Olympus Mons + the three Tharsis Montes
+  vec2 sh = shield(p, C_OLYMPUS,  0.16, 0.58, 0.20, 0.035);
+  sh += shield(p, C_ARSIA,    0.075, 0.32, 0.30, 0.02);
+  sh += shield(p, C_PAVONIS,  0.065, 0.28, 0.26, 0.02);
+  sh += shield(p, C_ASCRAEUS, 0.070, 0.32, 0.24, 0.02);
+  float sm = min(sh.y, 1.0);
+  h += sh.x;
+  rough  *= 1.0 - 0.92 * sm;
+  relief *= 1.0 - 0.80 * sm;
+
+  // Valles Marineris
+  float vm = vallesMask(p);
+  h -= 0.34 * vm;
+  rough  *= 1.0 - 0.85 * vm;
+  relief *= 1.0 - 0.75 * vm;
+
+  // Impact basins and named craters
+  float hb = basin(p, C_HELLAS, 0.38, 0.55, 0.10);
+  float hellasFloor = clamp(-hb / 0.55, 0.0, 1.0);
+  h += hb;
+  rough  *= 1.0 - 0.60 * hellasFloor;
+  relief *= 1.0 - 0.45 * hellasFloor;
+  h += basin(p, C_ARGYRE, 0.22, 0.36, 0.10);
+  h += namedCrater(p, C_GALE,   0.036, 0.17, 0.06, 0.12);
+  h += namedCrater(p, C_JEZERO, 0.022, 0.11, 0.045, 0.0);
+
+  // Polar ice: raised plateau cut by troughs
+  vec2 pc = polarCap(p);
+  h += 0.10 * pc.x - 0.09 * pc.y;
+  rough  *= 1.0 - 0.90 * pc.x;
+  relief *= 1.0 - 0.70 * pc.x;
+
+  // Large to small relief
+  h += relief * 0.62 * fbm(p * 1.55 + vec3(3.1, 0.0, 7.7), uOctaves);
+
+  // Impact craters, 2 scales + 1 fine scale that only switches on near the surface
+  if (rough > 0.03) {                       // skip the cost where there are no craters anyway
+    h += rough * 5.0 * craterLayer(p,  5.0, 0.55) /  5.0;
+    h += rough * 5.0 * craterLayer(p, 12.0, 0.60) / 12.0;
+    if (uFine > 0.001) {
+      h += uFine * rough * 5.0 * craterLayer(p, 31.0, 0.60) / 31.0;
+    }
+  }
+  return h;
+}
+
+// Syrtis Major: the classic dark patch. Elongated north-south, edge broken by noise (not a circle).
+float syrtisMask(vec3 n) {
+  if (dot(n, C_SYRTIS) < 0.80) return 0.0;
+  float lat = asin(clamp(n.y, -1.0, 1.0));
+  float lon = atan(n.x, n.z);
+  vec2 dl = vec2((lon - 70.0 * RAD) * cos(lat), lat - 8.0 * RAD);
+  dl += 0.07 * vec2(snoise(n * 4.0 + 3.0), snoise(n * 4.0 + 11.0));
+  float d = length(dl * vec2(1.45, 0.75)) + 0.06 * fbm4(n * 9.0);
+  return smoothstep(0.25, 0.11, d);
+}
+
+void main() {
+  vec3 n = normalize(vObj);
+
+  // ---- bump normal from finite differences along the tangent frame ----
+  vec3 t = cross(vec3(0.0, 1.0, 0.0), n);
+  if (dot(t, t) < 1e-5) t = vec3(1.0, 0.0, 0.0);   // pole fallback
+  t = normalize(t);
+  vec3 b = cross(n, t);
+
+  float h0 = heightAt(n);
+  float hx = heightAt(normalize(n + t * uEps));
+  float hy = heightAt(normalize(n + b * uEps));
+  vec3 grad = uBump * ((hx - h0) / uEps * t + (hy - h0) / uEps * b);
+  grad /= 1.0 + 0.40 * length(grad);               // soft limit: cliffs stay shaded, never go black
+  vec3 nb = normalize(n - grad);
+
+  // ---- surface colour ----
+  vec3 rust  = vec3(0.56, 0.205, 0.075); // rusty orange
+  vec3 brown = vec3(0.33, 0.115, 0.050); // red-brown
+  vec3 ochre = vec3(0.74, 0.37, 0.16);   // light dusty orange
+  vec3 dark  = vec3(0.150, 0.070, 0.045); // dark basaltic regions
+
+  float tone = fbm4(n * 2.3 + vec3(5.2, 1.3, 8.8));
+  vec3 albedo = mix(rust, brown, smoothstep(-0.15, 0.45, tone));
+  albedo = mix(albedo, ochre, smoothstep(0.05, 0.55, -tone + 0.35 * h0));
+
+  // Bright dust: Tharsis and the floor of Hellas
+  float tharsisDust = smoothstep(0.72, 0.18, angTo(n, C_THARSIS) + 0.08 * tone);
+  float hellasDust  = smoothstep(0.38, 0.22, angTo(n, C_HELLAS) + 0.05 * tone);
+  float dust = clamp(0.50 * tharsisDust + 0.65 * hellasDust, 0.0, 1.0);
+  albedo = mix(albedo, ochre * 1.04, dust);
+
+  // Dark albedo regions: two-stage domain-warped fbm, stretched east-west so they
+  // form streaky irregular patches instead of round blobs.
+  vec3 q  = n * vec3(1.0, 1.55, 1.0);
+  vec3 w1 = q  + 0.50 * vec3(snoise(q * 1.3 + vec3(1.7, 9.2, 4.1)),
+                             snoise(q * 1.3 + vec3(8.3, 2.8, 6.6)),
+                             snoise(q * 1.3 + vec3(3.9, 7.4, 0.5)));
+  vec3 w2 = w1 + 0.16 * vec3(snoise(w1 * 3.1 + vec3(5.2, 1.3, 2.4)),
+                             snoise(w1 * 3.1 + vec3(0.7, 6.1, 9.3)),
+                             snoise(w1 * 3.1 + vec3(4.4, 3.2, 7.7)));
+  float d = fbm4(w2 * 0.95 + vec3(2.0, 0.0, 4.0));
+  float darkMask = smoothstep(0.04, 0.30, d + 0.08 * tone);
+  darkMask *= smoothstep(0.92, 0.55, abs(n.y));          // fade out towards the poles
+  darkMask *= 1.0 - max(tharsisDust, hellasDust);        // dusty regions stay bright
+  darkMask = max(darkMask, syrtisMask(n));               // Syrtis Major is always dark
+  albedo = mix(albedo, dark, 0.72 * darkMask);
+
+  // Canyon floor is a little darker than the plateau
+  albedo *= 1.0 - 0.20 * vallesMask(n);
+
+  // Fine mottling + slightly darker lows / brighter highs
+  albedo *= 0.90 + 0.22 * snoise(n * 19.0);
+  albedo *= 0.86 + 0.28 * smoothstep(-0.7, 0.5, h0);
+
+  // Polar ice: dusty pinkish white, troughs expose darker layered ground
+  vec2 pc = polarCap(n);
+  vec3 iceCol    = vec3(0.90, 0.80, 0.76) * (0.93 + 0.10 * snoise(n * 26.0));
+  vec3 troughCol = vec3(0.50, 0.29, 0.20);
+  albedo = mix(albedo, mix(iceCol, troughCol, 0.85 * pc.y), pc.x);
+
+  // ---- lighting (world space) ----
+  mat3 m3 = mat3(modelMatrix);
+  vec3 N  = normalize(m3 * nb);   // bumped normal
+  vec3 Ng = normalize(m3 * n);    // smooth sphere normal
+  vec3 L  = normalize(uSunDir);
+  vec3 V  = normalize(cameraPosition - vWorld);
+
+  float gdl = dot(Ng, L);
+  float ndl = dot(N, L);
+
+  // Soft terminator: wrapped diffuse, gated by the smooth sphere so bumps cannot light the night side
+  float diff  = clamp((ndl + 0.06) / 1.06, 0.0, 1.0);
+  float gate  = smoothstep(-0.16, 0.14, gdl);
+  float day   = smoothstep(-0.10, 0.30, gdl);
+  // Sunlight reddens near the terminator (long path through dusty air)
+  vec3 sunCol = mix(vec3(1.0, 0.36, 0.16), vec3(1.0, 0.95, 0.88), smoothstep(-0.05, 0.38, gdl));
+
+  vec3 col = albedo * sunCol * diff * gate * 1.9;
+  col += albedo * vec3(0.20, 0.14, 0.11) * day;          // ambient fill on the day side
+  col += albedo * vec3(0.016, 0.011, 0.012);             // night side is never pure black
+
+  // Dusty atmosphere: orange haze towards the limb (fresnel)
+  float fr = pow(1.0 - max(dot(Ng, V), 0.0), 3.2);
+  float hazeLight = smoothstep(-0.22, 0.45, gdl);
+  vec3 haze = vec3(1.0, 0.50, 0.24) * (0.035 + 0.95 * hazeLight);
+  col = mix(col, haze, clamp(fr * 0.75, 0.0, 1.0) * (0.25 + 0.75 * hazeLight));
+
+  // ---- tone map (1 - exp(-x)) + gamma 2.2 ----
+  col = 1.0 - exp(-col * uExposure);
+  col = pow(col, vec3(1.0 / 2.2));
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+/* ==========================================================================
+   SCENE
+   ========================================================================== */
+const canvas = document.getElementById('scene');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  window.__marsReady = true;      // stop the generic "Three.js did not load" message
+  const t = document.getElementById('loaderTxt');
+  t.className = 'txt err';
+  t.textContent = 'เครื่องหรือเบราว์เซอร์นี้เปิด WebGL ไม่ได้ — ลองใช้ Chrome หรือ Edge และเปิด hardware acceleration';
+  throw err;
+}
+renderer.setClearColor(0x000000, 1);
+
+// Render resolution, managed by autoQuality (see LOOP). Starts at the cap.
+const quality = { ratio: CONFIG.maxPixelRatio, frames: 0, time: 0, goodSecs: 0, failed: Infinity, failedAt: 0, fps: 0, warmup: 3 };
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(CONFIG.fov, 1, 0.05, 400);
+
+const marsUniforms = {
+  uSunDir:   { value: new THREE.Vector3(0.6, 0.25, 0.75).normalize() },
+  uOctaves:  { value: 5 },
+  uFine:     { value: 0 },
+  uEps:      { value: 0.0018 },
+  uBump:     { value: CONFIG.bump },
+  uExposure: { value: CONFIG.exposure },
+};
+const mars = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 256, 128),
+  new THREE.ShaderMaterial({
+    uniforms: marsUniforms,
+    vertexShader: MARS_VERT,
+    fragmentShader: MARS_FRAG,
+  })
+);
+mars.rotation.y = -SLIDES[0].cam.lon * DEG;   // slide 1 longitude faces the camera
+scene.add(mars);
+
+// Report shader compile problems clearly (Three.js logs the GLSL error to the console too)
+renderer.debug.onShaderError = (gl, program, vs, fs) => {
+  const log = gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(program);
+  console.error('MARS SHADER ERROR:\n' + log);
+  const t = document.getElementById('loaderTxt');
+  t.className = 'txt err';
+  t.textContent = 'Shader compile ไม่ผ่าน — เปิด Console (F12) แล้วคัดลอกข้อความ MARS SHADER ERROR';
+  loader.classList.remove('done');
+};
+
+// ---------- Atmosphere halo: r = 1.07, BackSide, additive, bright only on the sunlit side ----------
+const atmosphere = new THREE.Mesh(
+  new THREE.SphereGeometry(1.07, 96, 48),
+  new THREE.ShaderMaterial({
+    uniforms: { uSunDir: marsUniforms.uSunDir },   // shares the same vector as the planet
+    vertexShader: /* glsl */`
+      varying vec3 vN;
+      varying vec3 vW;
+      void main() {
+        vN = normalize(mat3(modelMatrix) * normal);
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uSunDir;
+      varying vec3 vN;
+      varying vec3 vW;
+      void main() {
+        vec3 N = normalize(vN);
+        vec3 V = normalize(cameraPosition - vW);
+        vec3 L = normalize(uSunDir);
+        float nv = -dot(N, V);                         // 0 at the outer edge, ~0.36 at the planet limb
+        float glow = pow(smoothstep(0.0, 0.42, nv), 1.7);
+        vec3 limbN = normalize(N + V * nv);            // surface normal at the limb under this pixel
+        float lit = smoothstep(-0.28, 0.45, dot(limbN, L));
+        float fwd = pow(max(dot(-V, L), 0.0), 5.0);    // forward scattering when the sun is behind the planet
+        vec3 col = vec3(1.0, 0.52, 0.34) * glow * (0.02 + 0.85 * lit + 0.55 * fwd * lit);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+    side: THREE.BackSide,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+  })
+);
+scene.add(atmosphere);
+
+// ---------- Starfield: 7,000 soft round points, mixed sizes and colours ----------
+// Attribute names are aColor / aSize so they never clash with Three.js built-ins.
+const STAR_RADIUS = 300;
+const stars = (() => {
+  const N = CONFIG.starCount;
+  const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N);
+  const palette = [
+    [1.00, 1.00, 1.00], [1.00, 1.00, 1.00],     // white (most common)
+    [1.00, 0.93, 0.76],                         // warm yellow
+    [0.74, 0.85, 1.00],                         // pale blue
+  ];
+  for (let i = 0; i < N; i++) {
+    // uniform direction on a sphere
+    const y = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - y * y);
+    pos[i * 3] = Math.cos(a) * r * STAR_RADIUS;
+    pos[i * 3 + 1] = y * STAR_RADIUS;
+    pos[i * 3 + 2] = Math.sin(a) * r * STAR_RADIUS;
+    const c = palette[Math.floor(Math.random() * palette.length)];
+    const b = 0.30 + 0.70 * Math.pow(Math.random(), 2.2);          // many dim, few bright
+    col[i * 3] = c[0] * b; col[i * 3 + 1] = c[1] * b; col[i * 3 + 2] = c[2] * b;
+    size[i] = 1.5 + 3.3 * Math.pow(Math.random(), 6);              // mostly small
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uPixelRatio: { value: 1 } },
+    vertexShader: /* glsl */`
+      attribute vec3 aColor;
+      attribute float aSize;
+      uniform float uPixelRatio;
+      varying vec3 vColor;
+      void main() {
+        vColor = aColor;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize * uPixelRatio;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 vColor;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        float a = smoothstep(0.5, 0.0, d);
+        gl_FragColor = vec4(vColor * a * a, 1.0);      // soft round dot
+      }`,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  return pts;
+})();
+scene.add(stars);
+
+// ---------- Moons: lumpy "potato" bodies from a displaced icosahedron ----------
+// They use MeshStandardMaterial, lit by a DirectionalLight that always matches uSunDir.
+const sunLight = new THREE.DirectionalLight(0xfff2e2, 3.4);
+scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x4a3428, 0.35));
+
+// Small 3D value noise for shaping the moons (JS side only)
+function hash3(x, y, z) {
+  const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+  return h - Math.floor(h);
+}
+function vnoise(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const s = (t) => t * t * (3 - 2 * t);
+  const u = s(x - xi), v = s(y - yi), w = s(z - zi);
+  const L = (a, b, t) => a + (b - a) * t;
+  return L(
+    L(L(hash3(xi, yi, zi),     hash3(xi + 1, yi, zi),     u), L(hash3(xi, yi + 1, zi),     hash3(xi + 1, yi + 1, zi),     u), v),
+    L(L(hash3(xi, yi, zi + 1), hash3(xi + 1, yi, zi + 1), u), L(hash3(xi, yi + 1, zi + 1), hash3(xi + 1, yi + 1, zi + 1), u), v),
+    w) * 2 - 1;                                                    // -1..1
+}
+
+// axes: relative lengths of the three body axes. dent: one big crater { dir, radius, depth }.
+function makeMoon({ radius, axes, seed, color, dent }) {
+  const geo = new THREE.IcosahedronGeometry(1, 12);
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const dentDir = dent ? dent.dir.clone().normalize() : null;
+
+  const surface = (d, out) => {
+    let r = 1
+      + 0.20 * vnoise(d.x * 1.5 + seed, d.y * 1.5, d.z * 1.5)
+      + 0.09 * vnoise(d.x * 3.6, d.y * 3.6 + seed, d.z * 3.6)
+      + 0.035 * vnoise(d.x * 9.0, d.y * 9.0, d.z * 9.0 + seed);
+    if (dentDir) {
+      const ang = Math.acos(THREE.MathUtils.clamp(d.dot(dentDir), -1, 1));
+      const t = THREE.MathUtils.clamp(ang / dent.radius, 0, 1);
+      r -= dent.depth * (1 - t * t * (3 - 2 * t));
+    }
+    return out.set(d.x * axes[0] * r, d.y * axes[1] * r, d.z * axes[2] * r);
+  };
+
+  // Normals from finite differences of the displaced surface (smooth shading on a non-indexed mesh)
+  const d = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Vector3();
+  const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(), n = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(1, 0, 0), e = 0.02;
+  for (let i = 0; i < pos.count; i++) {
+    d.fromBufferAttribute(pos, i).normalize();
+    t.crossVectors(Math.abs(d.y) > 0.95 ? right : up, d).normalize();
+    b.crossVectors(d, t);
+    surface(d, p0);
+    surface(q.copy(d).addScaledVector(t, e).normalize(), p1);
+    surface(q.copy(d).addScaledVector(b, e).normalize(), p2);
+    n.crossVectors(p1.sub(p0), p2.sub(p0)).normalize();
+    if (n.dot(d) < 0) n.negate();
+    pos.setXYZ(i, p0.x, p0.y, p0.z);
+    nor.setXYZ(i, n.x, n.y, n.z);
+  }
+  pos.needsUpdate = true; nor.needsUpdate = true;
+  geo.computeBoundingSphere();
+
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 }));
+  mesh.userData.baseRadius = radius;
+  mesh.scale.setScalar(radius);
+  return mesh;
+}
+
+// Orbit radii are true to scale (in Mars radii). Body sizes are exaggerated so they can be seen
+// (real Phobos would be ~0.003 Mars radii). Angular speeds keep the real 7 h 39 min : 30.3 h ratio.
+const MOONS = {
+  phobos: {
+    orbitR: 2.76, speed: CONFIG.moonSpeed, angle: 0.9,
+    mesh: makeMoon({ radius: 0.085, axes: [1.0, 0.82, 0.68], seed: 3.7, color: 0x8d7b6c,
+                     dent: { dir: new THREE.Vector3(0.6, 0.35, 0.7), radius: 0.75, depth: 0.24 } }),   // Stickney-like crater
+  },
+  deimos: {
+    orbitR: 6.9, speed: CONFIG.moonSpeed * (7.65 / 30.3), angle: -0.7,
+    mesh: makeMoon({ radius: 0.062, axes: [1.0, 0.80, 0.72], seed: 11.3, color: 0xa3907c, dent: null }),
+  },
+};
+
+// Faint orbit rings in Mars' equatorial plane; opacity follows cam.orbit (slide 7 only)
+function makeOrbitLine(r) {
+  const pts = [];
+  for (let i = 0; i < 256; i++) {
+    const a = (i / 256) * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.sin(a) * r, 0, Math.cos(a) * r));
+  }
+  const line = new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color: CONFIG.accent, transparent: true, opacity: 0, depthWrite: false })
+  );
+  line.visible = false;
+  return line;
+}
+for (const m of Object.values(MOONS)) {
+  m.line = makeOrbitLine(m.orbitR);
+  scene.add(m.mesh, m.line);
+}
+
+const MOON_LIST = Object.values(MOONS);
+const _camToMoon = new THREE.Vector3();
+function updateMoons(dt, orbitOpacity) {
+  for (const m of MOON_LIST) {
+    m.angle += m.speed * dt;
+    m.mesh.position.set(Math.sin(m.angle) * m.orbitR, 0, Math.cos(m.angle) * m.orbitR);
+    m.mesh.rotation.y = m.angle;                      // tidally locked: same face towards Mars
+    // Shrink a moon to nothing if its orbit would carry it right past the camera on close-up slides
+    const near = _camToMoon.copy(m.mesh.position).sub(camera.position).length();
+    m.mesh.scale.setScalar(m.mesh.userData.baseRadius * (1 + CONFIG.moonSlideBoost * orbitOpacity)
+      * THREE.MathUtils.smoothstep(near, 0.7, 1.6));
+    m.line.material.opacity = orbitOpacity * CONFIG.orbitLineOpacity;
+    m.line.visible = orbitOpacity > 0.004;
+  }
+}
+
+/* ==========================================================================
+   CAMERA RIG
+   Every field of slide.cam is tweened together (easeInOutCubic, CONFIG.flyTime).
+   - Mars turns the shortest way so that cam.lon faces the camera (+Z side)
+   - FOV widens by CONFIG.fovPulse in the middle of a flight, then settles back
+   - a slow sine "idle drift" keeps the camera floating
+   - changing slide mid-flight restarts the tween from the current values
+   - on load the camera flies in from CONFIG.introDist in CONFIG.introTime
+   ========================================================================== */
+const CAM_KEYS = ['featLat', 'camLat', 'dist', 'look', 'shift', 'shiftY', 'spin', 'sunY', 'sunAz', 'orbit'];
+const TWO_PI = Math.PI * 2;
+const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+const rig = {
+  cur: {}, from: {}, to: {},   // live / start / target values of CAM_KEYS
+  rotY: 0,                     // actual mars.rotation.y (radians)
+  fromRot: 0, deltaRot: 0,     // rotation tween (shortest path)
+  spinAcc: 0,                  // rotation added by cam.spin since the flight started
+  t: 1,                        // flight progress 0..1 (1 = arrived)
+  duration: CONFIG.flyTime,
+  pulse: false,                // FOV pulse on this flight?
+  time: 0,                     // clock for the idle drift
+};
+let viewW = 1, viewH = 1, isPortrait = false;
+const _look = new THREE.Vector3();
+
+// Portrait screens: text sits at the bottom, so the planet moves up instead of sideways
+function effectiveCam(cam) {
+  const c = {};
+  for (const k of CAM_KEYS) c[k] = cam[k];
+  if (isPortrait) { c.shift = 0; c.shiftY = Math.max(cam.shiftY, CONFIG.portraitShiftY); }
+  return c;
+}
+
+// Start (or restart) a flight towards a slide's cam, from wherever the camera is right now
+function flyTo(cam, duration, pulse) {
+  for (const k of CAM_KEYS) rig.from[k] = rig.cur[k];
+  rig.to = effectiveCam(cam);
+  rig.fromRot = rig.rotY;
+  const target = -cam.lon * DEG;                                   // this longitude faces +Z
+  rig.deltaRot = ((((target - rig.fromRot + Math.PI) % TWO_PI) + TWO_PI) % TWO_PI) - Math.PI;   // shortest way
+  rig.spinAcc = 0;
+  rig.t = 0;
+  rig.duration = duration;
+  rig.pulse = pulse;
+}
+
+// Before the intro: far away, a quarter turn off, looking at the planet centre
+function initRig() {
+  const c = effectiveCam(SLIDES[0].cam);
+  c.dist = CONFIG.introDist;
+  c.camLat = 28;
+  c.look = 0;
+  for (const k of CAM_KEYS) { rig.cur[k] = c[k]; rig.from[k] = c[k]; }
+  rig.to = c;
+  rig.rotY = -SLIDES[0].cam.lon * DEG - 1.7;
+  rig.t = 1;
+}
+
+// cam.sunAz / cam.sunY -> world-space sun direction (az 0 = behind the camera on +Z, 90 = right)
+function sunFromCam(cam, out) {
+  const az = cam.sunAz * DEG;
+  return out.set(Math.sin(az), cam.sunY, Math.cos(az)).normalize();
+}
+
+// Shader level of detail from the camera distance (context §6)
+function updateLOD(dist) {
+  const closeness = THREE.MathUtils.clamp((3.4 - dist) / (3.4 - 1.35), 0, 1);
+  marsUniforms.uOctaves.value = 5 + 3 * closeness;
+  marsUniforms.uFine.value    = 1 - THREE.MathUtils.smoothstep(dist, 1.5, 2.2);
+  marsUniforms.uEps.value     = THREE.MathUtils.lerp(0.0018, 0.0007, closeness);
+}
+
+function updateRig(dt) {
+  rig.time += dt;
+  if (rig.t < 1) rig.t = Math.min(1, rig.t + dt / rig.duration);
+  const e = easeInOutCubic(rig.t);
+  const c = rig.cur, a = rig.from, b = rig.to;
+
+  for (const k of CAM_KEYS) c[k] = a[k] + (b[k] - a[k]) * e;
+  c.dist = a.dist * Math.pow(b.dist / a.dist, e);        // zoom in log space: even apparent speed
+
+  // Planet rotation: shortest-path turn + the target slide's slow spin (fades in with the flight)
+  rig.spinAcc += b.spin * e * dt;
+  rig.rotY = rig.fromRot + rig.deltaRot * e + rig.spinAcc;
+  mars.rotation.y = rig.rotY;
+  mars.updateMatrixWorld();
+
+  // Camera sits in the YZ plane above the facing meridian, plus a slow idle drift
+  const drift = CONFIG.idleDrift;
+  const el = (c.camLat + drift * 0.6 * Math.sin(rig.time * 0.23)) * DEG;
+  const az = drift * 0.8 * Math.sin(rig.time * 0.17 + 1.3) * DEG;
+  const dist = c.dist * Math.max(1, 0.95 / camera.aspect);         // narrow screens: pull back
+  camera.position.set(Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist);
+
+  // look: 0 = planet centre, 1 = the feature on the surface (at featLat on the facing meridian)
+  const fl = c.featLat * DEG;
+  _look.set(0, Math.sin(fl), Math.cos(fl)).multiplyScalar(c.look);
+  camera.lookAt(_look);
+
+  // FOV pulse: widest in the middle of the flight
+  const s = Math.sin(Math.PI * rig.t);
+  camera.fov = CONFIG.fov + (rig.pulse ? CONFIG.fovPulse * s * s : 0);
+
+  // Negative x offset moves the planet right; positive y offset moves it up.
+  // setViewOffset also rebuilds the projection matrix (so the new FOV is applied).
+  camera.setViewOffset(viewW, viewH, -c.shift * viewW, c.shiftY * viewH, viewW, viewH);
+  camera.updateMatrixWorld();
+
+  sunFromCam(c, marsUniforms.uSunDir.value);
+  updateLOD(dist);
+
+  sunLight.position.copy(marsUniforms.uSunDir.value);   // moons are lit from the same direction
+  stars.position.copy(camera.position);                 // stars stay infinitely far away
+  updateMoons(dt, c.orbit);
+}
+
+function resize() {
+  viewW = window.innerWidth;
+  viewH = window.innerHeight;
+  isPortrait = viewH > viewW;
+  quality.ratio = Math.min(quality.ratio, window.devicePixelRatio || 1, CONFIG.maxPixelRatio);
+  renderer.setPixelRatio(quality.ratio);
+  renderer.setSize(viewW, viewH, false);
+  stars.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+  camera.aspect = viewW / viewH;
+  if (started) rig.to = effectiveCam(SLIDES[current].cam);   // re-apply portrait / landscape framing
+}
+
+/* ==========================================================================
+   PINS
+   HTML overlay pins, projected from 3D to the screen every frame.
+   Surface pin : dir(lat, lon) * 1.002 -> mars.matrixWorld -> camera projection.
+                 dir() is the same function that generates the GLSL landmark constants,
+                 so pins and terrain cannot drift apart.
+   Moon pin    : follows the moon mesh.
+   Pins hide behind the planet and appear when the flight is ~80% done.
+   ========================================================================== */
+const pinsEl = document.getElementById('pins');
+let activePins = [];
+const _pinW = new THREE.Vector3(), _pinV = new THREE.Vector3(), _toCam = new THREE.Vector3();
+
+function setPins(index) {
+  // Old pins fade out, then leave the DOM
+  for (const p of activePins) {
+    const elOld = p.el;
+    elOld.classList.remove('show');
+    setTimeout(() => elOld.remove(), 400);
+  }
+  activePins = SLIDES[index].pins.map((def) => {
+    const pin = el('div', 'pin' + (def.moon ? ' moon' : ''));
+    pin.appendChild(el('span', 'dot'));
+    const label = el('span', 'label', def.label);
+    pin.appendChild(label);
+    pinsEl.appendChild(pin);
+    return {
+      el: pin,
+      labelW: label.offsetWidth,
+      moon: def.moon ? MOONS[def.moon] : null,
+      local: def.moon ? null : dir(def.lat * DEG, def.lon * DEG).multiplyScalar(1.002),
+    };
+  });
+}
+
+function updatePins() {
+  const ready = rig.t >= CONFIG.pinShowAt;
+  for (const p of activePins) {
+    let visible;
+    if (p.moon) {
+      _pinW.copy(p.moon.mesh.position);
+      // Hidden when the planet (unit sphere) blocks the line from the camera to the moon
+      _toCam.copy(_pinW).sub(camera.position);
+      const tt = THREE.MathUtils.clamp(-camera.position.dot(_toCam) / _toCam.lengthSq(), 0, 1);
+      const closest = _pinV.copy(camera.position).addScaledVector(_toCam, tt).length();
+      visible = closest > 1.0 && p.moon.mesh.scale.x > p.moon.mesh.userData.baseRadius * 0.5;
+    } else {
+      _pinW.copy(p.local).applyMatrix4(mars.matrixWorld);
+      // Hidden when the surface point faces away from the camera
+      _toCam.copy(camera.position).sub(_pinW).normalize();
+      visible = _pinV.copy(_pinW).normalize().dot(_toCam) > 0.05;
+    }
+    _pinV.copy(_pinW).project(camera);
+    if (_pinV.z > 1) visible = false;                              // behind the camera
+    const x = (_pinV.x * 0.5 + 0.5) * viewW;
+    const y = (-_pinV.y * 0.5 + 0.5) * viewH;
+    p.el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0)';
+    p.el.classList.toggle('flip', x + 40 + p.labelW > viewW - 12);   // label would leave the screen: put it on the left
+    p.el.classList.toggle('show', ready && visible);
+  }
+}
+
+/* ==========================================================================
+   UI
+   ========================================================================== */
+const panel    = document.getElementById('panel');
+const counter  = document.getElementById('counter');
+const dotsEl   = document.getElementById('dots');
+const prevBtn  = document.getElementById('prevBtn');
+const nextBtn  = document.getElementById('nextBtn');
+const loader   = document.getElementById('loader');
+
+let current = 0;
+let textToken = 0;       // cancels a pending text swap when slides change quickly
+let started = false;
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+// Build the text panel for one slide. Every block gets class "rv" + --i for the stagger order.
+function buildPanel(slide) {
+  panel.textContent = '';
+  let i = 0;
+  const add = (node) => { node.classList.add('rv'); node.style.setProperty('--i', i++); panel.appendChild(node); return node; };
+
+  if (slide.kicker) add(el('div', 'kicker', slide.kicker));
+  if (slide.title)  add(el('h1', 'title', slide.title));
+
+  if (slide.body) {
+    const paragraphs = Array.isArray(slide.body) ? slide.body : [slide.body];
+    for (const p of paragraphs) add(el('p', 'body', p));
+  }
+
+  if (slide.stats && slide.stats.length) {
+    const grid = el('div', 'stats');
+    for (const s of slide.stats) {
+      const card = el('div', 'card');
+      const value = el('div', 'value', s.value);
+      if (s.unit) value.appendChild(el('span', 'unit', s.unit));
+      card.appendChild(value);
+      card.appendChild(el('div', 'label', s.label));
+      // Cards stagger individually (they live inside the grid, so they carry their own index)
+      card.classList.add('rv');
+      card.style.setProperty('--i', i++);
+      grid.appendChild(card);
+    }
+    panel.appendChild(grid);
+  }
+
+  if (slide.note) add(el('div', 'note', slide.note));
+}
+
+// Old text fades out right away; the new text enters "delaySec" after the camera started flying
+function showText(index, delaySec) {
+  const token = ++textToken;
+  const slide = SLIDES[index];
+  const outMs = panel.classList.contains('in') ? CONFIG.textOutMs : 0;
+  if (outMs) { panel.classList.remove('in'); panel.classList.add('out'); }
+
+  setTimeout(() => {
+    if (token !== textToken) return;
+    panel.classList.remove('in', 'out', 'left', 'center');
+    panel.classList.add(slide.layout);
+    buildPanel(slide);
+    void panel.offsetWidth;                       // commit the hidden state before animating in
+    setTimeout(() => {
+      if (token === textToken) panel.classList.add('in');
+    }, Math.max(0, delaySec * 1000 - outMs));
+  }, outMs);
+}
+
+function buildDots() {
+  SLIDES.forEach((s, i) => {
+    const b = el('button');
+    b.setAttribute('aria-label', 'ไปสไลด์ ' + (i + 1));
+    b.addEventListener('click', () => { goTo(i); b.blur(); });
+    dotsEl.appendChild(b);
+  });
+}
+
+function updateChrome() {
+  counter.innerHTML = '<b>' + pad2(current + 1) + '</b> / ' + pad2(SLIDES.length);
+  [...dotsEl.children].forEach((d, i) => d.classList.toggle('on', i === current));
+  prevBtn.disabled = current === 0;
+  nextBtn.disabled = current === SLIDES.length - 1;
+}
+
+function goTo(index) {
+  if (!started) return;
+  const i = Math.max(0, Math.min(SLIDES.length - 1, index));
+  if (i === current) return;
+  current = i;
+  updateChrome();
+  flyTo(SLIDES[current].cam, CONFIG.flyTime, true);   // mid-flight? restarts from the current position
+  setPins(current);
+  showText(current, CONFIG.textDelay);
+}
+const next = () => goTo(current + 1);
+const prev = () => goTo(current - 1);
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+
+/* ==========================================================================
+   HAND CONTROL
+   MediaPipe HandLandmarker (tasks-vision 0.10.14), loaded on demand.
+   Button / H key -> load model (GPU, falls back to CPU) -> open the webcam.
+   Detection runs inside the main render loop, only when the video has a new frame.
+   Swipe left = next slide, swipe right = previous (mirrored coordinates, like a mirror).
+   Every failure is explained in the HUD.
+   ========================================================================== */
+const MP = {
+  bundle: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs',
+  wasm:   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
+  model:  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+};
+const HAND_LABEL_OPEN  = '✋ เปิดควบคุมด้วยมือ';
+const HAND_LABEL_CLOSE = '✋ ปิดควบคุมด้วยมือ';
+const HAND_HINT_NO_HAND = 'ไม่พบมือ — ยกมือให้กล้องเห็น';
+// The 21 hand landmarks, joined into a skeleton
+const HAND_BONES = [
+  [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
+];
+
+const handBtn    = document.getElementById('handBtn');
+const hud        = document.getElementById('hud');
+const hudText    = document.getElementById('hudText');
+const hudVideo   = document.getElementById('hudVideo');
+const hudCanvas  = document.getElementById('hudCanvas');
+const hudCtx     = hudCanvas.getContext('2d');
+const handCursor = document.getElementById('handCursor');
+const swipeArrow = document.getElementById('swipeArrow');
+
+const hand = {
+  state: 'off',            // 'off' | 'loading' | 'on' | 'error'
+  session: 0,              // bumps on every enable/disable so stale async steps can bail out
+  vision: null, fileset: null, landmarker: null, delegate: '',
+  stream: null,
+  lastVideoTime: -1,       // video.currentTime of the last processed frame
+  lastTs: 0,               // last timestamp sent to detectForVideo (must always increase)
+  seen: false,             // is a hand visible right now?
+  history: [],             // recent palm positions { t, x, y } (mirrored, 0..1)
+  cooldownUntil: 0,        // no swipe at all before this time
+  lockDir: '', lockUntil: 0,   // this direction is ignored until lockUntil (hand returning)
+  cx: 0, cy: 0, tx: 0, ty: 0,  // cursor position: current / target (px)
+};
+
+// kind: 'warn' (amber) | 'ok' (green) | 'err' (red)
+function setHud(kind, text) {
+  hud.className = 'show ' + kind;
+  hudText.textContent = text;
+}
+
+function createLandmarker(delegate) {
+  return hand.vision.HandLandmarker.createFromOptions(hand.fileset, {
+    baseOptions: { modelAssetPath: MP.model, delegate },
+    runningMode: 'VIDEO',
+    numHands: 1,
+  });
+}
+
+function stopStream() {
+  if (hand.stream) {
+    hand.stream.getTracks().forEach((t) => t.stop());   // really releases the webcam (light goes off)
+    hand.stream = null;
+  }
+  hudVideo.srcObject = null;
+}
+
+function resetHandTracking() {
+  hand.seen = false;
+  hand.history.length = 0;
+  hand.lastVideoTime = -1;
+  handCursor.classList.remove('show');
+  hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+}
+
+// Stop everything and explain why in the HUD
+function failHand(message, session) {
+  if (session !== undefined && session !== hand.session) return;
+  hand.session++;
+  stopStream();
+  resetHandTracking();
+  hand.state = 'error';
+  setHud('err', message);
+  handBtn.textContent = HAND_LABEL_OPEN;
+  handBtn.classList.remove('on');
+}
+
+function cameraErrorText(err) {
+  switch (err && err.name) {
+    case 'NotAllowedError': case 'PermissionDeniedError': case 'SecurityError':
+      return 'ไม่ได้รับอนุญาตให้ใช้กล้อง — คลิกไอคอนกล้องหรือแม่กุญแจบนแถบที่อยู่ เลือก "อนุญาต" แล้วกดปุ่มอีกครั้ง';
+    case 'NotFoundError': case 'DevicesNotFoundError': case 'OverconstrainedError':
+      return 'ไม่พบกล้องในเครื่องนี้ — ตรวจว่าเสียบเว็บแคมแล้ว';
+    case 'NotReadableError': case 'TrackStartError': case 'AbortError':
+      return 'เปิดกล้องไม่ได้ — กล้องอาจถูกโปรแกรมอื่นใช้อยู่ (เช่น Zoom, Meet) ปิดโปรแกรมนั้นแล้วลองใหม่';
+    default:
+      return 'เปิดกล้องไม่ได้: ' + ((err && (err.message || err.name)) || 'ไม่ทราบสาเหตุ');
+  }
+}
+
+async function enableHand() {
+  const session = ++hand.session;
+  hand.state = 'loading';
+  handBtn.textContent = '⏳ กำลังโหลด…';
+  handBtn.classList.add('on');
+  setHud('warn', 'กำลังเตรียมระบบ…');
+
+  // Webcams only work in a secure context: https or localhost
+  if (!window.isSecureContext) {
+    return failHand('เปิดกล้องไม่ได้: ต้องเปิดหน้านี้ผ่าน https หรือ http://localhost (เช่น Live Server) ไม่ใช่ดับเบิลคลิกเปิดไฟล์', session);
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return failHand('เบราว์เซอร์นี้ไม่รองรับการใช้กล้อง — ใช้ Chrome หรือ Edge รุ่นใหม่', session);
+  }
+
+  // 1) Model (kept after the first load, so reopening the camera is instant)
+  if (!hand.landmarker) {
+    setHud('warn', 'กำลังโหลดโมเดลตรวจจับมือ…');
+    try {
+      if (!hand.vision)  hand.vision  = await import(MP.bundle);
+      if (!hand.fileset) hand.fileset = await hand.vision.FilesetResolver.forVisionTasks(MP.wasm);
+    } catch (err) {
+      console.error('MediaPipe load failed', err);
+      return failHand('โหลด MediaPipe ไม่ได้ — ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่', session);
+    }
+    try {
+      hand.landmarker = await createLandmarker('GPU');
+      hand.delegate = 'GPU';
+    } catch (errGpu) {
+      console.warn('HandLandmarker GPU delegate failed, falling back to CPU', errGpu);
+      try {
+        hand.landmarker = await createLandmarker('CPU');
+        hand.delegate = 'CPU';
+      } catch (errCpu) {
+        console.error('HandLandmarker load failed', errCpu);
+        return failHand('โหลดโมเดลตรวจจับมือไม่ได้ — ตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่', session);
+      }
+    }
+  }
+  if (session !== hand.session) return;
+
+  // 2) Camera
+  setHud('warn', 'กำลังเปิดกล้อง… ถ้าเบราว์เซอร์ถาม ให้กด "อนุญาต"');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+      audio: false,
+    });
+  } catch (err) {
+    console.error('getUserMedia failed', err);
+    return failHand(cameraErrorText(err), session);
+  }
+  if (session !== hand.session) { stream.getTracks().forEach((t) => t.stop()); return; }   // closed while waiting
+
+  hand.stream = stream;
+  stream.getVideoTracks()[0].addEventListener('ended', () => failHand('กล้องถูกตัดการเชื่อมต่อ', session));
+  hudVideo.srcObject = stream;
+  try {
+    await hudVideo.play();
+  } catch (err) {
+    return failHand('แสดงภาพจากกล้องไม่ได้: ' + (err.message || err.name), session);
+  }
+  if (session !== hand.session) return;
+
+  resetHandTracking();
+  hand.state = 'on';
+  handBtn.textContent = HAND_LABEL_CLOSE;
+  setHud('warn', HAND_HINT_NO_HAND);
+}
+
+function disableHand() {
+  hand.session++;
+  stopStream();
+  resetHandTracking();
+  hand.state = 'off';
+  hud.className = '';
+  handBtn.textContent = HAND_LABEL_OPEN;
+  handBtn.classList.remove('on');
+}
+
+function toggleHandControl() {
+  if (hand.state === 'on' || hand.state === 'loading') disableHand();
+  else enableHand();
+}
+
+// Draw the mirrored 21-point skeleton over the HUD video
+function drawSkeleton(lm) {
+  const w = hudCanvas.width, h = hudCanvas.height;
+  hudCtx.clearRect(0, 0, w, h);
+  if (!lm) return;
+  hudCtx.lineWidth = 3;
+  hudCtx.lineCap = 'round';
+  hudCtx.strokeStyle = 'rgba(255, 122, 69, 0.95)';
+  hudCtx.beginPath();
+  for (const [a, b] of HAND_BONES) {
+    hudCtx.moveTo((1 - lm[a].x) * w, lm[a].y * h);
+    hudCtx.lineTo((1 - lm[b].x) * w, lm[b].y * h);
+  }
+  hudCtx.stroke();
+  for (let i = 0; i < lm.length; i++) {
+    hudCtx.fillStyle = i === 9 ? '#ffffff' : '#f4ece6';
+    hudCtx.beginPath();
+    hudCtx.arc((1 - lm[i].x) * w, lm[i].y * h, i === 9 ? 7 : 4, 0, TWO_PI);
+    hudCtx.fill();
+  }
+}
+
+function showSwipeArrow(dirName) {
+  swipeArrow.textContent = dirName === 'left' ? '‹' : '›';
+  swipeArrow.className = '';
+  void swipeArrow.offsetWidth;          // restart the animation
+  swipeArrow.className = dirName;
+}
+
+// lm: 21 landmarks (x, y in 0..1, NOT mirrored) or null when no hand is visible. now: ms.
+function onHandResult(lm, now) {
+  if (!lm) {
+    if (hand.seen) {
+      hand.seen = false;
+      setHud('warn', HAND_HINT_NO_HAND);
+      handCursor.classList.remove('show');
+    }
+    hand.history.length = 0;
+    drawSkeleton(null);
+    return;
+  }
+  drawSkeleton(lm);
+
+  // Palm centre = landmark 9, in mirrored coordinates (moving your hand left moves x left)
+  const x = 1 - lm[9].x, y = lm[9].y;
+  hand.tx = x * viewW;
+  hand.ty = y * viewH;
+  if (!hand.seen) {
+    hand.seen = true;
+    hand.cx = hand.tx; hand.cy = hand.ty;       // no slide-in from the old position
+    setHud('ok', 'ตรวจพบมือ ✓');
+    handCursor.classList.add('show');
+  }
+
+  // Swipe = fast, mostly horizontal travel inside the last CONFIG.hand.historyMs
+  const H = hand.history, cfg = CONFIG.hand;
+  H.push({ t: now, x, y });
+  while (H.length && now - H[0].t > cfg.historyMs) H.shift();
+  if (H.length < 3) return;
+  const dx = x - H[0].x, dy = y - H[0].y;
+  if (Math.abs(dx) > cfg.minDx && Math.abs(dx) > cfg.ratio * Math.abs(dy)) {
+    const dirName = dx < 0 ? 'left' : 'right';
+    const locked = dirName === hand.lockDir && now < hand.lockUntil;   // the hand coming back
+    if (now >= hand.cooldownUntil && !locked) {
+      hand.cooldownUntil = now + cfg.cooldownMs;
+      hand.lockDir = dirName === 'left' ? 'right' : 'left';
+      hand.lockUntil = now + cfg.lockMs;
+      H.length = 0;
+      showSwipeArrow(dirName);
+      if (dirName === 'left') next(); else prev();
+    }
+  }
+}
+
+// Called every frame from the main loop
+function updateHand(dt) {
+  if (hand.state !== 'on') return;
+
+  // Only run detection when the webcam delivered a new frame
+  if (hudVideo.readyState >= 2 && hudVideo.currentTime !== hand.lastVideoTime) {
+    hand.lastVideoTime = hudVideo.currentTime;
+    const ts = Math.max(performance.now(), hand.lastTs + 1);    // strictly increasing timestamps
+    hand.lastTs = ts;
+    let result = null;
+    try {
+      result = hand.landmarker.detectForVideo(hudVideo, ts);
+    } catch (err) {
+      console.error('detectForVideo failed (' + hand.delegate + ')', err);
+      const session = hand.session;
+      if (hand.delegate === 'GPU') {
+        // Some GPUs only fail at the first detection: rebuild on CPU and carry on
+        hand.state = 'loading';
+        setHud('warn', 'GPU ใช้ไม่ได้ กำลังสลับไปใช้ CPU…');
+        try { hand.landmarker.close(); } catch (e) { /* ignore */ }
+        hand.landmarker = null;
+        createLandmarker('CPU').then((lmk) => {
+          hand.landmarker = lmk; hand.delegate = 'CPU';
+          if (session !== hand.session) return;
+          resetHandTracking();
+          hand.state = 'on';
+          setHud('warn', HAND_HINT_NO_HAND);
+        }).catch((e2) => {
+          console.error(e2);
+          failHand('ตรวจจับมือไม่ได้ทั้ง GPU และ CPU — ลองรีเฟรชหน้า (F5)', session);
+        });
+      } else {
+        failHand('ตรวจจับมือไม่ได้: ' + (err.message || err), session);
+      }
+      return;
+    }
+    onHandResult(result && result.landmarks && result.landmarks.length ? result.landmarks[0] : null, performance.now());
+  }
+
+  // Smoothed glowing cursor on the main screen
+  if (hand.seen) {
+    const k = 1 - Math.exp(-dt * CONFIG.hand.cursorSmooth);
+    hand.cx += (hand.tx - hand.cx) * k;
+    hand.cy += (hand.ty - hand.cy) * k;
+    handCursor.style.transform = 'translate3d(' + hand.cx.toFixed(1) + 'px,' + hand.cy.toFixed(1) + 'px,0)';
+  }
+}
+handBtn.addEventListener('click', (e) => { toggleHandControl(); e.currentTarget.blur(); });
+
+/* ==========================================================================
+   INPUT
+   ========================================================================== */
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  switch (e.key) {
+    case 'ArrowRight': case ' ': case 'Spacebar': case 'PageDown': case 'Enter':
+      e.preventDefault(); next(); break;
+    case 'ArrowLeft': case 'PageUp':
+      e.preventDefault(); prev(); break;
+    case 'f': case 'F':
+      toggleFullscreen(); break;
+    case 'h': case 'H':
+      toggleHandControl(); break;
+    case 'p': case 'P':
+      togglePerf(); break;
+  }
+});
+prevBtn.addEventListener('click', (e) => { prev(); e.currentTarget.blur(); });
+nextBtn.addEventListener('click', (e) => { next(); e.currentTarget.blur(); });
+window.addEventListener('resize', resize);
+
+/* ==========================================================================
+   LOOP
+   ========================================================================== */
+const clock = new THREE.Clock();
+
+// Small fps / resolution readout, toggled with the P key
+const perfEl = document.createElement('div');
+perfEl.style.cssText = 'position:fixed;left:3.2vw;bottom:3.6vh;z-index:5;pointer-events:none;display:none;' +
+  "font:500 0.68rem 'Orbitron',sans-serif;letter-spacing:0.2em;color:rgba(244,236,230,0.7);";
+document.body.appendChild(perfEl);
+function togglePerf() { perfEl.style.display = perfEl.style.display === 'none' ? 'block' : 'none'; }
+
+function setRenderRatio(r) {
+  quality.ratio = r;
+  renderer.setPixelRatio(r);
+  renderer.setSize(viewW, viewH, false);
+  stars.material.uniforms.uPixelRatio.value = r;
+}
+
+// autoQuality: once per second, compare the average fps with CONFIG.minFps.
+// Too slow -> render at a lower resolution. Comfortably fast for a while -> step back up,
+// but not straight back to a level that just failed (avoids flip-flopping).
+function updateQuality(rawDt) {
+  if (rawDt > 0.5 || document.hidden) { quality.frames = 0; quality.time = 0; return; }   // tab was in the background
+  quality.frames++;
+  quality.time += rawDt;
+  if (quality.time < 1) return;
+  const fps = quality.frames / quality.time;
+  quality.fps = fps; quality.frames = 0; quality.time = 0;
+  if (perfEl.style.display !== 'none') {
+    perfEl.textContent = fps.toFixed(0) + ' FPS · PIXEL RATIO ' + quality.ratio.toFixed(2);
+  }
+  if (!CONFIG.autoQuality || !started) return;
+  if (quality.warmup > 0) { quality.warmup--; return; }           // ignore shader warm-up right after load
+  const now = performance.now();
+  const maxR = Math.min(window.devicePixelRatio || 1, CONFIG.maxPixelRatio);
+  if (fps < CONFIG.minFps && quality.ratio > CONFIG.minPixelRatio) {
+    quality.failed = quality.ratio; quality.failedAt = now; quality.goodSecs = 0;
+    setRenderRatio(Math.max(CONFIG.minPixelRatio, quality.ratio * 0.82));
+  } else if (fps >= 57 && quality.ratio < maxR) {
+    if (++quality.goodSecs >= 6) {
+      quality.goodSecs = 0;
+      const up = Math.min(maxR, quality.ratio / 0.82);
+      const justFailed = up >= quality.failed - 0.001 && now - quality.failedAt < 45000;
+      if (!justFailed) setRenderRatio(up);
+    }
+  } else {
+    quality.goodSecs = 0;
+  }
+}
+
+function frame() {
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
+  updateRig(dt);
+  updatePins();
+  updateHand(dt);
+  renderer.render(scene, camera);
+  updateQuality(rawDt);
+  requestAnimationFrame(frame);
+}
+
+// Loader fades out, then the camera flies in from far away to slide 1
+function start() {
+  if (started) return;
+  started = true;
+  loader.classList.add('done');
+  flyTo(SLIDES[0].cam, CONFIG.introTime, false);
+  setPins(0);
+  showText(0, CONFIG.introTextDelay);
+}
+
+// ---- boot ----
+if (!CONFIG.grain) document.getElementById('grain').style.display = 'none';
+buildDots();
+updateChrome();
+resize();
+initRig();
+window.__marsReady = true;
+requestAnimationFrame(frame);
+
+// Start once fonts are ready (or after 2.5 s at the latest)
+const fontsReady = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+Promise.race([fontsReady, new Promise((r) => setTimeout(r, 2500))])
+  .then(() => setTimeout(start, 700));
+</script>
+</body>
+</html>

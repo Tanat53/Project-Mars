@@ -1,0 +1,7 @@
+# Machine-only files that are not part of the project
+.claude/settings.local.json
+node_modules/
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,0 +1,19 @@
+{
+  "name": "mars-vendor-kit",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@react-three/drei": "9.122.0",
+    "@react-three/fiber": "8.18.0",
+    "@react-three/postprocessing": "2.19.1",
+    "@react-three/rapier": "1.4.0",
+    "ecctrl": "1.0.89",
+    "n8ao": "1.9.4",
+    "postprocessing": "6.36.7",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "three": "0.160.0"
+  },
+  "devDependencies": { "esbuild": "0.28.2" },
+  "overrides": { "three": "0.160.0", "postprocessing": "6.36.7", "n8ao": "1.9.4" }
+}
