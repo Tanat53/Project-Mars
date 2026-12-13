@@ -694,6 +694,36 @@
     #panel.center.team { left: 6vw; width: 88vw; top: 5vh; }
   }
 
+  /* ---------- Opening credits (CREDITS): the first page. Mars turns behind it (drawCredits) ---------- */
+  #credits {
+    position: absolute; inset: 0; isolation: isolate; pointer-events: none; opacity: 0; visibility: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    transition: opacity 1.1s ease, visibility 0s linear 1.1s;
+  }
+  #credits::before {                         /* a soft shade behind the names, so that they read on the planet */
+    content: ''; position: absolute; inset: 0; z-index: -1;
+    background: radial-gradient(ellipse 34vh 62vh at 50% 50%, rgba(6, 2, 1, 0.74) 0%, rgba(6, 2, 1, 0.62) 48%, rgba(6, 2, 1, 0) 100%);
+  }
+  #creditsPic { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; display: none; }   /* the last picture of Mars, held while the pad appears */
+  #credits.held #creditsPic { display: block; }
+  #credits.on { opacity: 1; visibility: visible; pointer-events: auto; cursor: pointer; transition: none; }
+  #credits h2 {
+    font-family: 'Orbitron', sans-serif; font-weight: 500; font-size: clamp(0.8rem, 2vh, 1.35rem);
+    letter-spacing: 0.34em; padding-left: 0.34em; margin-bottom: 1.7vh;
+    color: #ffd3ae; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9), 0 0 14px rgba(255, 122, 69, 0.55);
+  }
+  #credits p { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 18px rgba(0, 0, 0, 0.8); font-weight: 400; font-size: clamp(1.15rem, 4.1vh, 2.9rem); line-height: 1.42; letter-spacing: 0.03em; color: #fbf5ee; }
+  #credits hr {
+    width: min(58vw, 520px); height: 1px; border: 0; margin: 3.6vh 0 4vh;
+    background: linear-gradient(90deg, rgba(255, 176, 122, 0), rgba(255, 176, 122, 0.9) 50%, rgba(255, 176, 122, 0));
+  }
+  #credits .go { margin-top: 5vh; font-size: clamp(0.8rem, 1.8vh, 1.1rem); color: rgba(244, 236, 230, 0.85); text-shadow: 0 1px 4px #000; animation: pulse 2.6s ease-in-out infinite; }
+  #credits.on h2, #credits.on p, #credits.on hr { animation: creditIn 0.9s ease-out both; animation-delay: calc(0.5s + var(--i) * 0.11s); }
+  @keyframes creditIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  body.credits #panel { visibility: hidden; }     /* the pad's title and button wait behind */
+  body.credits #modelCredit { opacity: 0 !important; }       /* its rocket is not in the picture yet */
+  @media (prefers-reduced-motion: reduce) { #credits.on h2, #credits.on p, #credits.on hr { animation: none; } }
+
   /* ---------- A walk on Mars (slide 9, E): the bar with the keys, and the jump card ---------- */
   body.walking #counter, body.walking #nav, body.walking #panel { opacity: 0 !important; pointer-events: none; }
   body.walking #panel { visibility: hidden; transition: opacity 0.3s ease; }
@@ -783,6 +813,7 @@
     <div id="counter"><b>01</b> / 10</div>
     <div id="era"><span id="eraLbl">TIMELINE</span><b id="eraNum"></b></div>
     <div id="panel" class="center"></div>
+    <div id="credits"></div>
     <button id="handBtn">✋ เปิดควบคุมด้วยมือ</button>
     <button id="exploreBtn">สำรวจอิสระ</button>
     <button id="guideBtn" aria-label="คู่มือท่ามือ">?</button>
@@ -1265,6 +1296,21 @@ const TEAM = {
     { name: 'Wannisa',    role: '', photo: 'members/Wannisa.jpg',    face: { x: 0.509, y: 0.4185, h: 0.0722, w: 0.56 } },
     { name: 'Phuwarit',   role: '', photo: 'members/Phuwarit.jpg',   face: { x: 0.521, y: 0.560,  h: 0.432,  w: 0.68 } },
   ],
+};
+
+/* --------------------------------------------------------------------------
+   CREDITS  —  the very first page, before the launch pad: one block per heading, names from top to bottom.
+   It waits for Space / a click / a thumbs-up. enabled: false = open on the launch pad.
+   cam : how Mars is seen behind the names (same fields as SLIDES[].cam)
+   -------------------------------------------------------------------------- */
+const CREDITS = {
+  enabled: true,
+  blocks: [
+    { heading: 'Created by',   names: ['Tanat', 'Punmanat'] },
+    { heading: 'Presented by', names: ['Washirawit', 'Punmanat', 'Phuwarit', 'Tanat', 'Wannisa'] },
+  ],
+  hint: 'กด Space เพื่อไปต่อ',
+  cam: { lon: -75, featLat: 0, camLat: 8, dist: 2.75, look: 0, shift: 0, shiftY: 0, spin: 0.035, sunY: 0.3, sunAz: 80, orbit: 0 },
 };
 
 /* ==========================================================================
@@ -5198,6 +5244,72 @@ const _lookL = new THREE.Vector3(), _camL = new THREE.Vector3(), _lookB = new TH
 // Mouse parallax at the pad: the camera drifts a little with the pointer (INPUT), off for reduced motion
 const parallax = { x: 0, y: 0, tx: 0, ty: 0, on: !window.matchMedia('(prefers-reduced-motion: reduce)').matches };
 
+// ---------- Opening credits: the names over a turning Mars ----------
+// The story is already in 'team' (the pad is set up, the rocket loads and compiles under the pad's own lights); only the
+// picture is of Mars. Leaving: the last picture of Mars is held while the pad draws its first frames, then it fades away.
+const credits = { on: false, leaving: false, hold: -1, warm: 0, closedAt: -Infinity, el: document.getElementById('credits'), pic: document.createElement('canvas') };
+credits.pic.id = 'creditsPic';
+function showCredits() {
+  if (!CREDITS.enabled) return;
+  let i = 0;
+  const line = (tag, text) => {
+    const el = document.createElement(tag);
+    if (text) el.textContent = text;
+    el.style.setProperty('--i', i++);
+    credits.el.appendChild(el);
+    return el;
+  };
+  credits.el.textContent = '';
+  credits.el.appendChild(credits.pic);
+  CREDITS.blocks.forEach((b, n) => {
+    if (n) line('hr');
+    line('h2', b.heading);
+    b.names.forEach((name) => line('p', name));
+  });
+  line('div', CREDITS.hint).className = 'go';
+  credits.on = true; credits.leaving = false; credits.hold = -1;
+  initRig(CREDITS.cam, CREDITS.cam.dist * 1.5);
+  flyTo(CREDITS.cam, 5, false);
+  credits.el.classList.add('on');
+  document.body.classList.add('credits');
+  refreshHudHint();
+}
+function hideCredits() {
+  if (!credits.on) return;
+  credits.on = false; credits.closedAt = performance.now();
+  credits.el.classList.remove('on');
+  document.body.classList.remove('credits');
+  refreshHudHint();
+}
+// One frame of the first page, called by frame() in place of renderStage()
+function drawCredits(dt) {
+  if (credits.hold >= 0) {                        // the pad is on, under the held picture
+    renderStage(dt);
+    if (++credits.hold > 4) { hideCredits(); showText(TEAM_TEXT, 0.5); }
+    return;
+  }
+  // Draw the pad once unseen (Mars is drawn over it below), and again when the rocket has loaded: its first picture is
+  // slow (~0.5 s), and this way that wait falls under the fading loader instead of after the Space key
+  const warm = rocketModel.state === 'ready' ? 2 : 1;
+  if (credits.warm < warm) {
+    credits.warm = warm;
+    credits.hold = 0; renderStage(0); credits.hold = -1;
+    fx.look = null; fx.name = '';
+  }
+  launchSite.visible = false; setPlanetVisible(true, false);
+  updateRig(dt);
+  renderStage(dt);
+  if (credits.leaving) {                          // keep this picture (it can only be read in the frame that drew it)
+    const src = renderer.domElement;
+    credits.pic.width = src.width; credits.pic.height = src.height;
+    credits.pic.getContext('2d').drawImage(src, 0, 0);
+    credits.el.classList.add('held');
+    credits.hold = 0;
+    fx.look = null; fx.name = '';                 // the pad starts in its own look, not blending from the planet's
+  }
+  launchSite.visible = true; setPlanetVisible(false, false); sunFlare.visible = false;
+}
+
 function startTeam() {
   groundU.uLampPos.value[flameGlint].w = 0; smokeLight.uHeart.value.w = 0;
   document.body.classList.remove('past-launch');
@@ -5628,6 +5740,7 @@ function refreshHudHint() {
   const s = story.scene;
   hudHint.textContent = walk.on ? '👍 ค้าง = กลับไปที่สไลด์ · ✋ ปัด = เปลี่ยนสไลด์' : explore.active ? '🤏 ลาก = หมุน · 🤏🤏 ถ่าง/หุบ = ซูม · ✌️ ค้าง = ผ่าดาว · 👍 = ออก'
     : !story.active ? '✋ ปัดซ้าย/ขวา = เปลี่ยนสไลด์ · ☝️ ชี้ = ดูข้อมูล · 🤏 ลาก = สำรวจ · ✌️ ค้าง = ผ่าดาว'
+    : credits.on ? '👍 ค้าง หรือ Space = ไปต่อ'
     : s === 'team' ? '👍 ค้าง หรือ Space = เริ่มภารกิจ'
     : s === 'singularity' ? (CONFIG.hand.snap ? '🫰 ดีดนิ้ว หรือ ✊ แล้ว ✋ = จุดบิกแบง' : '✊ แล้ว ✋ = จุดบิกแบง')
     : s === 'bang' ? '✋ ปัดซ้าย = ข้อความถัดไป'
@@ -5664,6 +5777,7 @@ function beginStory(fromLaunch) {
     setPlanetVisible(false, false);
     hideBangFx(); setGalaxy(0); sunFlare.visible = false;
     startTeam();
+    showCredits();
     return;
   }
   if (fromLaunch) setTimeout(() => fadeEl.classList.remove('on'), 150);   // clip 0-1 s: black, then the point appears
@@ -5753,6 +5867,8 @@ function finishTimeskip() {
 
 // Space / Enter / -> : move the story one step forward
 function storyAdvance() {
+  if (credits.on) { credits.leaving = true; return; }        // first page -> the launch pad (drawCredits)
+  if (performance.now() - credits.closedAt < 1100) return;   // a double press must not launch the rocket during the fade
   switch (story.scene) {
     case 'team': startLaunch(); break;
     case 'launch': break;                         // let the rocket go: Esc still skips everything
@@ -5769,9 +5885,10 @@ function storyAdvance() {
 // Hand over to the slides
 function endStory() {
   if (!story.active) return;
-  const keepCamera = story.useRig;                // already looking at Mars: just fly on to slide 1
+  const keepCamera = story.useRig || (credits.on && credits.hold < 0);   // already looking at Mars: just fly on to slide 1
   story.active = false; story.useRig = false; story.scene = '';
   document.body.classList.remove('story');
+  hideCredits();
   hideLaunch();
   hideBangFx(); setGalaxy(0);
   stopDrone(0.5); stopPad(3);
@@ -8238,7 +8355,7 @@ function lookName() {
   if (finale.phase === 'home') return 'home';
   if (finale.phase) return 'cosmos';
   if (surface.state === 'ground') return 'surface';
-  if (!story.active) return 'planet';
+  if (!story.active || (credits.on && credits.hold < 0)) return 'planet';
   return story.scene === 'team' || story.scene === 'launch' ? 'pad' : story.useRig ? 'planet' : 'cosmos';
 }
 
@@ -9417,7 +9534,7 @@ function applyGesture(a) {
     case 'confirm':
       if (story.active) {
         if (story.scene === 'launch' || story.scene === 'charge') return;
-        showToast(story.scene === 'team' ? '👍 เริ่มภารกิจ' : story.scene === 'proto' ? '👍 เร่งเวลา' : '👍 ถัดไป');
+        showToast(credits.on ? '👍 ไปต่อ' : story.scene === 'team' ? '👍 เริ่มภารกิจ' : story.scene === 'proto' ? '👍 เร่งเวลา' : '👍 ถัดไป');
         storyAdvance();
       } else if (walk.on) { showToast('👍 กลับไปที่สไลด์'); stopWalk(); }
       else if (explore.active) { showToast('👍 ออกจากโหมดสำรวจ'); exitExplore(); }
@@ -10013,6 +10130,7 @@ window.addEventListener('resize', resize);
 panel.addEventListener('click', (e) => {
   if (e.target.closest('.hint') && story.active && story.scene === 'team') storyAdvance();
 });
+credits.el.addEventListener('click', () => { if (credits.on) storyAdvance(); });
 // Launch pad: mouse position for the camera parallax (mouse only: no effect from touch or the hand cursor)
 window.addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse') return;
@@ -10154,7 +10272,7 @@ function frame() {
   updateCutaway(dt);
   updateTrail(dt);
   updateHover();
-  renderStage(dt);
+  if (credits.on) drawCredits(dt); else renderStage(dt);
   updateQuality(rawDt);
   requestAnimationFrame(frame);
 }
